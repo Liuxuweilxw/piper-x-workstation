@@ -15,6 +15,7 @@ from hardware.depth_camera import DepthCamera
 from server.http_handler import Handler
 from services.controller import Controller
 from services.hand_eye import (
+    calibrate_multi_point,
     calibrate_touch_offset,
     cam_to_base,
     load_hand_eye,
@@ -52,6 +53,7 @@ class Station(ThreadingHTTPServer):
             'hand_eye_get': self._act_hand_eye_get,
             'hand_eye_set': self._act_hand_eye_set,
             'hand_eye_calibrate_touch': self._act_hand_eye_calibrate_touch,
+            'hand_eye_calibrate_multi': self._act_hand_eye_calibrate_multi,
             'vision_plan_target': self._act_vision_plan_target,
             'rec_status': self._act_rec_status,
             'rec_snapshot': self._act_rec_snapshot,
@@ -83,6 +85,12 @@ class Station(ThreadingHTTPServer):
     def _act_hand_eye_calibrate_touch(self, req: dict[str, Any]) -> dict[str, Any]:
         q_touch = req.get('q_touch') or self.controller.data.get('q')
         res = calibrate_touch_offset(req.get('q_obs'), req.get('cam_xyz_mm'), q_touch)
+        if res.get('ok') and req.get('apply', True):
+            res['config'] = save_hand_eye(res['config'])
+        return res
+
+    def _act_hand_eye_calibrate_multi(self, req: dict[str, Any]) -> dict[str, Any]:
+        res = calibrate_multi_point(req.get('samples') or [])
         if res.get('ok') and req.get('apply', True):
             res['config'] = save_hand_eye(res['config'])
         return res
@@ -125,6 +133,7 @@ class Station(ThreadingHTTPServer):
             self.depth,
             task=str(req.get('task') or ''),
             save_ply=bool(req.get('save_ply', False)),
+            gate=self.gate,
         )
 
     def _act_rec_start(self, req: dict[str, Any]) -> dict[str, Any]:
@@ -134,6 +143,7 @@ class Station(ThreadingHTTPServer):
             task=str(req.get('task') or ''),
             hz=float(req.get('hz', 5.0)),
             save_images=bool(req.get('save_images', True)),
+            gate=self.gate,
         )
 
     def _act_rec_stop(self, _req: dict[str, Any]) -> dict[str, Any]:

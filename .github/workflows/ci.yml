@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  python-architecture:
+    name: Python Compile & Architecture Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Compile check
+        run: python -X utf8 -m compileall -q app tests build.py
+      - name: Run stdlib architecture & contract tests
+        run: python -X utf8 -m unittest discover -s tests -p "test_architecture.py" -v
+
+  web-modules:
+    name: Frontend Syntax & ES Module Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax check all ES modules
+        run: |
+          node --check app/web/ui.js
+          node --check app/web/scene.js
+          node --check app/web/vision.js
+          node --check app/web/js/api.js
+          node --check app/web/js/icons.js
+          node --check app/web/js/kinematics.js
+          node --check app/web/js/vision_link.js
+          node --check app/web/js/dataset.js
+      - name: Run Node.js unit tests
+        run: node --test tests/test_web_modules.mjs

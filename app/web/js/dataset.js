@@ -20,9 +20,9 @@ export function createDatasetModule({
   function projectPointCloudTo3d(switchHome = false) {
     const stride = parseInt($('pcStride').value, 10) || 3
     const maxMm = parseInt($('pcMaxMm').value, 10) || 2500
-    const useBase = $('pcFrame').value === 'base'
-    const fn = useBase ? getCamToBaseFn() : null
-    const pc = vision.buildPointCloud({ stride, maxMm, camToBaseFn: fn })
+    const selectedFrame = $('pcFrame').value
+    // The 3D viewport point cloud attaches under robotRoot (base frame), so always transform to base frame.
+    const pc = vision.buildPointCloud({ stride, maxMm, camToBaseFn: getCamToBaseFn() })
     if (!pc.count) {
       $('pcInfo').textContent = '⚠️ ' + (pc.error || '未获取到有效点云')
       notify(pc.error || '请先开启深度相机')
@@ -33,7 +33,11 @@ export function createDatasetModule({
     $('pcToggle').classList.toggle('accent', true)
     $('pcBadge').textContent = `已投射 ${pc.count} 点`
     $('pcBadge').className = 'miniBadge ok'
-    $('pcInfo').textContent = `✅ 已投射 ${pc.count} 个彩色点（${useBase ? '机械臂基座系' : '相机光学系'}，降采样 ÷${stride}，量程 ≤${(maxMm / 1000).toFixed(1)}m）`
+    const frameNote =
+      selectedFrame === 'camera'
+        ? '已自动转至机械臂基座系叠加（导出 PLY 仍保留相机光学系）'
+        : '机械臂基座系'
+    $('pcInfo').textContent = `✅ 已投射 ${pc.count} 个彩色点（${frameNote}，降采样 ÷${stride}，量程 ≤${(maxMm / 1000).toFixed(1)}m）`
     if (switchHome) tab('home')
     return true
   }

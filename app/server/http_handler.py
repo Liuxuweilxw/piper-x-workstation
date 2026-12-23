@@ -4,9 +4,11 @@ from __future__ import annotations
 from http.server import BaseHTTPRequestHandler
 import json
 from pathlib import Path
+import shutil
+import tempfile
 import time
 from typing import Any
-from urllib.parse import quote, unquote
+from urllib.parse import parse_qs, quote, unquote
 
 from core.config import MAX_API_BODY_BYTES, WEB_DIR
 from core.errors import RecorderError, Refused
@@ -97,16 +99,16 @@ class Handler(BaseHTTPRequestHandler):
         if content:
             self.wfile.write(content)
 
-    def _serve_depth_stream(self, path: str) -> None:
+    def _serve_depth_stream(self, path: str, since_fid: int | None = None) -> None:
         s = self.server
         if not self._valid_session():
             self.send(403, {'error': '无效会话。请用启动窗口里的地址打开。'})
             return
-        with s.gate:
-            s.last_visit = time.monotonic()
+        # Updating a float attribute is atomic under CPython; avoid contending with Station.gate.
+        s.last_visit = time.monotonic()
         if path == '/depth/color':
             item = s.depth.get_color()
-            if not item:
+            if not item or (since_fid is not None and item[4] == since_fid):
                 self.send_raw(204, b'', 'application/octet-stream')
                 return
             data, mime, w, h, fid = item
@@ -114,7 +116,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == '/depth/ir':
             item = s.depth.get_ir()
-            if not item:
+            if not item or (since_fid is not None and item[5] == since_fid):
                 self.send_raw(204, b'', 'application/octet-stream')
                 return
             data, w, h, bits, fmt, fid = item
@@ -126,7 +128,7 @@ class Handler(BaseHTTPRequestHandler):
             )
             return
         item = s.depth.get_depth()
-        if not item:
+        if not item or (since_fid is not None and item[6] == since_fid):
             self.send_raw(204, b'', 'application/octet-stream')
             return
         data, w, h, scale, aligned, intr, fid = item
@@ -155,18 +157,28 @@ class Handler(BaseHTTPRequestHandler):
             self.send(403, {'error': '无效会话。请用启动窗口里的地址打开。'})
             return
         sid = unquote(path[len('/datasets/') : -4])
-        try:
-            fname, payload = self.server.recorder.build_session_zip(sid)
-        except RecorderError:
-            self.send(404, {})
-            return
-        ascii_fname = fname.encode('ascii', 'replace').decode('ascii').replace('?', '_')
-        self.send_raw(
-            200,
-            payload,
-            'application/zip',
-            {'Content-Disposition': f'attachment; filename="{ascii_fname}"; filename*=UTF-8\'\'{quote(fname)}'},
-        )
+        with tempfile.TemporaryFile() as tmp:
+            try:
+                fname = self.server.recorder.write_session_zip_to(sid, tmp)
+            except RecorderError:
+                self.send(404, {})
+                return
+            size = tmp.tell()
+            tmp.seek(0)
+            ascii_fname = fname.encode('ascii', 'replace').decode('ascii').replace('?', '_')
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/zip')
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('X-Frame-Options', 'DENY')
+            self.send_header('Referrer-Policy', 'no-referrer')
+            self.send_header(
+                'Content-Disposition',
+                f'attachment; filename="{ascii_fname}"; filename*=UTF-8\'\'{quote(fname)}',
+            )
+            self.send_header('Content-Length', str(size))
+            self.end_headers()
+            shutil.copyfileobj(tmp, self.wfile, length=65536)
 
     def _serve_static(self, path: str) -> None:
         if path.startswith('/meshes/'):
@@ -191,9 +203,17 @@ class Handler(BaseHTTPRequestHandler):
         self.send(200, file.read_bytes(), MIME[file.suffix])
 
     def do_GET(self) -> None:
-        path = self.path.split('?', 1)[0]
+        path, _, query = self.path.partition('?')
         if path in ('/depth/color', '/depth/map', '/depth/ir'):
-            self._serve_depth_stream(path)
+            since_fid: int | None = None
+            if query:
+                raw_since = parse_qs(query).get('since', [None])[0]
+                if raw_since is not None:
+                    try:
+                        since_fid = int(raw_since)
+                    except ValueError:
+                        since_fid = None
+            self._serve_depth_stream(path, since_fid=since_fid)
             return
         if path.startswith('/datasets/') and path.endswith('.zip'):
             self._serve_dataset_zip(path)

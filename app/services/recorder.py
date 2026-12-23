@@ -19,10 +19,10 @@ import zlib
 
 from core.config import DEFAULT_DATASETS_DIR, atomic_write_json
 from core.errors import RecorderError
-from core.kinematics import fk_pose_mm_deg, fk_tcp_pose_mm_deg
+from core.kinematics import fk_pose_mm_deg, fk_tcp_pose_mm_deg, fk_transform, mat4_mul
 from core.logging_setup import get_logger
 from core.safety import fk_min_z
-from services.hand_eye import cam_to_base, load_hand_eye
+from services.hand_eye import flange_to_cam_matrix, load_hand_eye
 
 logger = get_logger('services.recorder')
 
@@ -119,9 +119,19 @@ def encode_depth_ply(
     sc = float(scale) if (scale and math.isfinite(scale) and scale > 0) else 1.0
     st = max(1, int(stride))
     use_base = bool(q_deg and len(q_deg) >= 6 and hand_eye_cfg)
+    t_bc = None
+    if use_base:
+        assert q_deg is not None
+        t_bc = mat4_mul(fk_transform(q_deg[:6]), flange_to_cam_matrix(hand_eye_cfg))
+        r00, r01, r02, tx = t_bc[0]
+        r10, r11, r12, ty = t_bc[1]
+        r20, r21, r22, tz = t_bc[2]
+    inv_fx = 1.0 / fx
+    inv_fy = 1.0 / fy
     lines: list[str] = []
     for v in range(0, height, st):
         row_off = v * width * 2
+        y_factor = (v - cy) * inv_fy
         for u in range(0, width, st):
             rv = struct.unpack_from('<H', depth_bytes, row_off + u * 2)[0]
             if not rv:
@@ -129,14 +139,16 @@ def encode_depth_ply(
             z_mm = rv * sc
             if z_mm < 50.0 or z_mm > max_mm:
                 continue
-            x_mm = (u - cx) * z_mm / fx
-            y_mm = (v - cy) * z_mm / fy
-            if use_base:
-                assert q_deg is not None
-                bx, by, bz = cam_to_base(q_deg, [x_mm, y_mm, z_mm], hand_eye_cfg)['base_xyz_mm']
-                lines.append(f'{bx / 1000.0:.4f} {by / 1000.0:.4f} {bz / 1000.0:.4f}')
+            x_m = (u - cx) * inv_fx * z_mm * 0.001
+            y_m = y_factor * z_mm * 0.001
+            z_m = z_mm * 0.001
+            if t_bc is not None:
+                bx = r00 * x_m + r01 * y_m + r02 * z_m + tx
+                by = r10 * x_m + r11 * y_m + r12 * z_m + ty
+                bz = r20 * x_m + r21 * y_m + r22 * z_m + tz
+                lines.append(f'{bx:.4f} {by:.4f} {bz:.4f}')
             else:
-                lines.append(f'{x_mm / 1000.0:.4f} {y_mm / 1000.0:.4f} {z_mm / 1000.0:.4f}')
+                lines.append(f'{x_m:.4f} {y_m:.4f} {z_m:.4f}')
 
     header = (
         'ply\n'
@@ -195,10 +207,27 @@ class DatasetRecorder:
             raise RecorderError('非法数据集路径。')
         return sid, target
 
-    def _grab_frame(self, controller: Any, depth_cam: Any) -> dict[str, Any]:
-        d = dict(controller.data or {})
-        q = list(d['q']) if d.get('q') else None
-        flange = d.get('flange_pose')
+    def _grab_frame(
+        self,
+        controller: Any,
+        depth_cam: Any,
+        gate: threading.RLock | threading.Lock | None = None,
+    ) -> dict[str, Any]:
+        if gate is not None:
+            with gate:
+                snap_c = (
+                    controller.read_live_snapshot()
+                    if hasattr(controller, 'read_live_snapshot')
+                    else dict(controller.data or {}, real=bool(controller.hw), model=controller.model)
+                )
+        elif hasattr(controller, 'read_live_snapshot'):
+            snap_c = controller.read_live_snapshot()
+        else:
+            d_raw = dict(controller.data or {})
+            snap_c = dict(d_raw, real=bool(controller.hw), model=controller.model)
+
+        q = list(snap_c['q']) if snap_c.get('q') else None
+        flange = snap_c.get('flange_pose')
         tcp = None
         min_z = None
         if q and len(q) >= 6:
@@ -215,11 +244,11 @@ class DatasetRecorder:
         cam_st = depth_cam.status(scan=False)
         return {
             'ts_wall': time.time(),
-            'real': bool(controller.hw),
-            'model': controller.model,
-            'fw': d.get('fw') or '',
+            'real': bool(snap_c.get('real')),
+            'model': snap_c.get('model'),
+            'fw': snap_c.get('fw') or '',
             'q_deg': [round(float(v), 3) for v in q] if q else None,
-            'width_mm': round(float(d['width']), 2) if d.get('width') is not None else None,
+            'width_mm': round(float(snap_c['width']), 2) if snap_c.get('width') is not None else None,
             'flange_pose': flange,
             'tcp_pose': tcp,
             'min_z_mm': min_z,
@@ -321,12 +350,13 @@ class DatasetRecorder:
         depth_cam: Any,
         task: str = '',
         save_ply: bool = False,
+        gate: threading.RLock | threading.Lock | None = None,
     ) -> dict[str, Any]:
         with self._lock:
             self.root_dir.mkdir(parents=True, exist_ok=True)
             slug = _slugify(task)
             he_cfg = load_hand_eye()
-            snap = self._grab_frame(controller, depth_cam)
+            snap = self._grab_frame(controller, depth_cam, gate=gate)
             if not self._snap_session_id or not (self.root_dir / self._snap_session_id).is_dir():
                 ts = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
                 sid = f'snap_{ts}' + (f'_{slug}' if slug else '')
@@ -382,6 +412,7 @@ class DatasetRecorder:
         hz: float = 5.0,
         save_images: bool = True,
         max_frames: int = 3600,
+        gate: threading.RLock | threading.Lock | None = None,
     ) -> dict[str, Any]:
         with self._lock:
             if self._recording:
@@ -394,7 +425,7 @@ class DatasetRecorder:
             sdir = self.root_dir / sid
             sdir.mkdir(parents=True, exist_ok=True)
             he_cfg = load_hand_eye()
-            snap0 = self._grab_frame(controller, depth_cam)
+            snap0 = self._grab_frame(controller, depth_cam, gate=gate)
             meta = {
                 'id': sid,
                 'kind': 'episode',
@@ -427,7 +458,7 @@ class DatasetRecorder:
                 next_t = time.monotonic()
                 while not self._stop_evt.is_set() and self._frame_count < max_frames:
                     try:
-                        snap = self._grab_frame(controller, depth_cam)
+                        snap = self._grab_frame(controller, depth_cam, gate=gate)
                         self._write_frame(
                             sdir,
                             self._frame_count,
@@ -528,17 +559,24 @@ class DatasetRecorder:
                 out['sessions'] = self.list_sessions()
             return out
 
-    def build_session_zip(self, session_id: str) -> tuple[str, bytes]:
+    def write_session_zip_to(self, session_id: str, fileobj: Any) -> str:
+        """Stream a session directory into ``fileobj`` as a ZIP archive without double-compressing images."""
         sid, target = self._safe_session_dir(session_id)
         if not target.is_dir():
             raise RecorderError('未找到该数据集会话。')
-        buf = io.BytesIO()
-        with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:
+        stored_exts = {'.jpg', '.jpeg', '.png'}
+        with zipfile.ZipFile(fileobj, 'w', allowZip64=True) as zf:
             for file in sorted(target.rglob('*')):
                 if file.is_file():
                     arc = f'{sid}/{file.relative_to(target).as_posix()}'
-                    zf.write(file, arc)
-        return f'{sid}.zip', buf.getvalue()
+                    comp = zipfile.ZIP_STORED if file.suffix.lower() in stored_exts else zipfile.ZIP_DEFLATED
+                    zf.write(file, arc, compress_type=comp)
+        return f'{sid}.zip'
+
+    def build_session_zip(self, session_id: str) -> tuple[str, bytes]:
+        buf = io.BytesIO()
+        fname = self.write_session_zip_to(session_id, buf)
+        return fname, buf.getvalue()
 
     def delete_session(self, session_id: str) -> dict[str, Any]:
         with self._lock:

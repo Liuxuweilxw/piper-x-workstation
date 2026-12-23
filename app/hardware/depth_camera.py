@@ -587,11 +587,16 @@ class DepthCamera:
         finally:
             ob.quiet_call('ob_delete_frame', rgb_frame)
 
+    NO_FRAME_TIMEOUT_S: float = 4.0
+    STARTUP_FRAME_TIMEOUT_S: float = 6.0
+
     def _loop(self) -> None:
         ob = self._ob
         pipeline = self._pipeline
         assert ob is not None
         win_start = time.monotonic()
+        last_ok_ts = win_start
+        got_any_frame = False
         win_count = 0
         try:
             while not self._stop_evt.is_set():
@@ -600,9 +605,19 @@ class DepthCamera:
                 except DepthError as exc:
                     if not self._stop_evt.is_set():
                         self._error = str(exc)
+                    timeout_s = self.NO_FRAME_TIMEOUT_S if got_any_frame else self.STARTUP_FRAME_TIMEOUT_S
+                    if not self._stop_evt.is_set() and (time.monotonic() - last_ok_ts) > timeout_s:
+                        self._error = f'相机持续 {timeout_s:.0f}s 无数据（可能 USB 掉线或被占用），已自动停止采集。'
+                        logger.warning('Depth camera watchdog tripped: %s', self._error)
+                        break
                     time.sleep(0.05)
                     continue
                 if not frameset:
+                    timeout_s = self.NO_FRAME_TIMEOUT_S if got_any_frame else self.STARTUP_FRAME_TIMEOUT_S
+                    if not self._stop_evt.is_set() and (time.monotonic() - last_ok_ts) > timeout_s:
+                        self._error = f'相机持续 {timeout_s:.0f}s 未收到有效帧，已自动断开，请检查 USB 连接。'
+                        logger.warning('Depth camera watchdog tripped: %s', self._error)
+                        break
                     continue
                 c_frame = d_frame = ir_frame = None
                 try:
@@ -610,6 +625,11 @@ class DepthCamera:
                     d_frame = ob.quiet_call('ob_frameset_depth_frame', frameset) if self._depth_active else None
                     ir_frame = ob.quiet_call('ob_frameset_ir_frame', frameset) if self._ir_active else None
                     if not c_frame and not d_frame and not ir_frame:
+                        timeout_s = self.NO_FRAME_TIMEOUT_S if got_any_frame else self.STARTUP_FRAME_TIMEOUT_S
+                        if not self._stop_evt.is_set() and (time.monotonic() - last_ok_ts) > timeout_s:
+                            self._error = f'相机持续 {timeout_s:.0f}s 未收到有效图像流，已自动停止。'
+                            logger.warning('Depth camera watchdog tripped: %s', self._error)
+                            break
                         continue
 
                     next_id = self._frame_id + 1
@@ -678,6 +698,8 @@ class DepthCamera:
 
                     win_count += 1
                     now = time.monotonic()
+                    last_ok_ts = now
+                    got_any_frame = True
                     self._last_frame_ts = now
                     dt = now - win_start
                     if dt >= 0.8:

@@ -867,15 +867,47 @@ class Controller:
         self._start_sequence(title, parsed, state['q'], loops=loops)
         self.rev += 1
 
+    def read_live_snapshot(self, max_age_s: float = 0.08) -> dict[str, Any]:
+        """Return a thread-safe shallow copy of telemetry, refreshing hardware when stale."""
+        now = time.monotonic()
+        if self.hw and (now - self.last_seen) >= max_age_s:
+            try:
+                self.data = self.hw.read()
+                self.last_seen = now
+            except Exception as exc:
+                logger.debug('Live snapshot hardware read failed: %s', exc)
+        d = dict(self.data or {})
+        q = list(d['q']) if d.get('q') else None
+        return {
+            'real': bool(self.hw),
+            'model': self.model,
+            'fw': d.get('fw') or '',
+            'q': q,
+            'width': d.get('width'),
+            'flange_pose': list(d['flange_pose']) if d.get('flange_pose') else None,
+        }
+
     def _cmd_jog_or_grip(self, action: str, body: dict[str, Any], state: dict[str, Any]) -> None:
         delta = body.get('delta')
-        require(type(delta) in (int, float), '步长无效。')
+        require(type(delta) in (int, float) and math.isfinite(delta), '步长无效。')
         if action == 'jog':
+            prof = self._profile()
+            dof = prof['dof']
             i = body.get('joint')
-            require(type(i) is int and 0 <= i < 6 and abs(delta) in (0.5, 1, 2), '关节或步长无效。')
-            q = state['q'].copy()
-            q[i] += delta
+            require(type(i) is int and 0 <= i < dof and abs(delta) in (0.5, 1, 2), '关节或步长无效。')
+            cur_q = list(state['q'])
+            q = cur_q.copy()
+            q[i] += float(delta)
             require(all(math.isfinite(a) for a in q), '目标角度无效。')
+            # Enforce tabletop clearance for 6-DOF arms without blocking upward recovery from low poses.
+            # Note: small angle overshoot past nominal LIMITS is intentionally left to the arm firmware
+            # (matching real hardware calibration tolerances & test_limits_stop).
+            if dof == 6:
+                cur_z = fk_min_z(cur_q)
+                nxt_z = fk_min_z(q)
+                seg_z, _ = segment_min_z(cur_q, q)
+                if seg_z < 20.0 and nxt_z < cur_z:
+                    raise Refused(f'J{i + 1} 点动方向将降低离地高度至 {seg_z:.0f} mm，存在刮擦桌面风险，已拦截。')
             if self.hw:
                 self.hw.robot.set_speed_percent(5)
                 self.hw.robot.move_j([math.radians(a) for a in q])
@@ -885,6 +917,7 @@ class Controller:
                     waypoints=[('点动', q, 5)],
                     step=0,
                     joint=i,
+                    target=q[i],
                     still_since=None,
                     phase='move',
                     started=now,

@@ -12,7 +12,9 @@ from core.config import ARM_PROFILES, HAND_EYE_CONFIG_PATH, atomic_write_json
 from core.kinematics import (
     fk_tcp_pose_mm_deg,
     fk_transform,
+    mat3_mul,
     mat4_mul,
+    matrix_to_rpy_deg,
     rpy_to_matrix,
     solve_pose_ik,
     solve_pose_ik_best,
@@ -212,6 +214,190 @@ def calibrate_touch_offset(
         'after_err_mm': after_err_mm,
         'delta_mm': delta_mm,
         'actual_base_mm': p_actual_mm,
+    }
+
+
+def _jacobi_eigen_3x3(sym: list[list[float]], iters: int = 32) -> tuple[list[float], list[list[float]]]:
+    """Compute eigenvalues and orthonormal eigenvectors (columns) of a real symmetric 3x3 matrix."""
+    a = [row[:] for row in sym]
+    v = [[1.0 if i == j else 0.0 for j in range(3)] for i in range(3)]
+    for _ in range(iters):
+        p, q = 0, 1
+        max_off = abs(a[0][1])
+        for r, c in ((0, 2), (1, 2)):
+            val = abs(a[r][c])
+            if val > max_off:
+                max_off = val
+                p, q = r, c
+        if max_off < 1e-15:
+            break
+        diff = a[q][q] - a[p][p]
+        if abs(diff) < 1e-15:
+            theta = math.pi * 0.25 if a[p][q] >= 0 else -math.pi * 0.25
+        else:
+            theta = 0.5 * math.atan2(2.0 * a[p][q], diff)
+        cs, sn = math.cos(theta), math.sin(theta)
+        for k in range(3):
+            if k != p and k != q:
+                akp, akq = a[k][p], a[k][q]
+                a[k][p] = a[p][k] = cs * akp - sn * akq
+                a[k][q] = a[q][k] = sn * akp + cs * akq
+        app, aqq, apq = a[p][p], a[q][q], a[p][q]
+        a[p][p] = cs * cs * app - 2.0 * sn * cs * apq + sn * sn * aqq
+        a[q][q] = sn * sn * app + 2.0 * sn * cs * apq + cs * cs * aqq
+        a[p][q] = a[q][p] = 0.0
+        for k in range(3):
+            vkp, vkq = v[k][p], v[k][q]
+            v[k][p] = cs * vkp - sn * vkq
+            v[k][q] = sn * vkp + cs * vkq
+    vals = [a[i][i] for i in range(3)]
+    return vals, v
+
+
+def _det3(m: Sequence[Sequence[float]]) -> float:
+    return (
+        m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+        - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+        + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
+    )
+
+
+def _kabsch_rotation(src_pts: Sequence[Sequence[float]], dst_pts: Sequence[Sequence[float]]) -> list[list[float]]:
+    """Optimal proper rotation matrix R (det=+1) minimizing sum || R * src_i - dst_i ||^2."""
+    # Cross-covariance H = sum dst_i * src_i^T
+    h = [[0.0] * 3 for _ in range(3)]
+    for s_pt, d_pt in zip(src_pts, dst_pts):
+        for i in range(3):
+            for j in range(3):
+                h[i][j] += d_pt[i] * s_pt[j]
+    # Eigen decomposition of H^T * H -> V, S^2
+    ht = [[h[j][i] for j in range(3)] for i in range(3)]
+    hth = mat3_mul(ht, h)
+    eig_vals, v_mat = _jacobi_eigen_3x3(hth)
+    order = sorted(range(3), key=lambda k: eig_vals[k], reverse=True)
+    eig_vals = [max(0.0, eig_vals[k]) for k in order]
+    v_cols = [[v_mat[r][k] for k in order] for r in range(3)]
+    # Compute U columns u_k = (H * v_k) / sigma_k
+    u_cols = [[0.0] * 3 for _ in range(3)]
+    for k in range(3):
+        vk = [v_cols[r][k] for r in range(3)]
+        hv = [sum(h[r][c] * vk[c] for c in range(3)) for r in range(3)]
+        norm = math.sqrt(sum(x * x for x in hv))
+        if norm > 1e-12:
+            for r in range(3):
+                u_cols[r][k] = hv[r] / norm
+        else:
+            # Degenerate singular value: orthogonalize against existing columns
+            other = [[u_cols[r][j] for r in range(3)] for j in range(k)]
+            cand = [1.0 if r == k else 0.0 for r in range(3)]
+            for o in other:
+                dot = sum(cand[r] * o[r] for r in range(3))
+                cand = [cand[r] - dot * o[r] for r in range(3)]
+            n2 = math.sqrt(sum(x * x for x in cand)) or 1.0
+            for r in range(3):
+                u_cols[r][k] = cand[r] / n2
+    if _det3(u_cols) * _det3(v_cols) < 0.0:
+        for r in range(3):
+            u_cols[r][2] = -u_cols[r][2]
+    vt = [[v_cols[c][r] for c in range(3)] for r in range(3)]
+    return mat3_mul(u_cols, vt)
+
+
+def calibrate_multi_point(
+    samples: Sequence[dict[str, Any]],
+    cfg: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Multi-point (>=3) rigid registration (Kabsch SVD) solving both R_fc and t_fc in Flange frame."""
+    c = normalize_hand_eye(cfg) if cfg is not None else load_hand_eye()
+    if not isinstance(samples, (list, tuple)) or len(samples) < 3:
+        return {'ok': False, 'error': '多点刚体标定至少需要 3 组对应观测点。'}
+
+    cam_pts: list[list[float]] = []
+    flange_pts: list[list[float]] = []
+    before_errs: list[float] = []
+    parsed: list[tuple[list[float], list[float], list[float]]] = []
+
+    for idx, item in enumerate(samples):
+        if not isinstance(item, dict):
+            return {'ok': False, 'error': f'第 {idx + 1} 组标定数据格式无效。'}
+        q_obs = item.get('q_obs')
+        cam_xyz = item.get('cam_xyz_mm')
+        q_touch = item.get('q_touch')
+        if not (
+            isinstance(q_obs, (list, tuple))
+            and len(q_obs) >= 6
+            and all(type(v) in (int, float) and math.isfinite(v) for v in q_obs[:6])
+        ):
+            return {'ok': False, 'error': f'第 {idx + 1} 组缺少有效的观测关节角 q_obs。'}
+        if not (
+            isinstance(q_touch, (list, tuple))
+            and len(q_touch) >= 6
+            and all(type(v) in (int, float) and math.isfinite(v) for v in q_touch[:6])
+        ):
+            return {'ok': False, 'error': f'第 {idx + 1} 组缺少有效的触碰关节角 q_touch。'}
+        if not (
+            isinstance(cam_xyz, (list, tuple))
+            and len(cam_xyz) == 3
+            and all(type(v) in (int, float) and math.isfinite(v) for v in cam_xyz)
+        ):
+            return {'ok': False, 'error': f'第 {idx + 1} 组缺少有效的相机系 3D 坐标。'}
+
+        actual_pose = fk_tcp_pose_mm_deg(q_touch[:6])
+        assert actual_pose is not None
+        p_actual_mm = actual_pose[:3]
+        p_actual_m = [v / 1000.0 for v in p_actual_mm]
+        b_before = cam_to_base(q_obs, cam_xyz, c)['base_xyz_mm']
+        before_errs.append(math.hypot(*(p_actual_mm[i] - b_before[i] for i in range(3))))
+
+        t_bf = fk_transform(q_obs[:6])
+        diff_b = [p_actual_m[i] - t_bf[i][3] for i in range(3)]
+        p_flange = [
+            t_bf[0][col] * diff_b[0] + t_bf[1][col] * diff_b[1] + t_bf[2][col] * diff_b[2]
+            for col in range(3)
+        ]
+        cam_pts.append([float(v) / 1000.0 for v in cam_xyz])
+        flange_pts.append(p_flange)
+        parsed.append((list(q_obs[:6]), [float(v) for v in cam_xyz], p_actual_mm))
+
+    n = float(len(cam_pts))
+    c_mean = [sum(p[i] for p in cam_pts) / n for i in range(3)]
+    f_mean = [sum(p[i] for p in flange_pts) / n for i in range(3)]
+    c_centered = [[p[i] - c_mean[i] for i in range(3)] for p in cam_pts]
+    f_centered = [[p[i] - f_mean[i] for i in range(3)] for p in flange_pts]
+
+    r_fc = _kabsch_rotation(c_centered, f_centered)
+    t_fc_m = [f_mean[i] - sum(r_fc[i][k] * c_mean[k] for k in range(3)) for i in range(3)]
+    t_fc_mm = [v * 1000.0 for v in t_fc_m]
+    if max(abs(v) for v in t_fc_mm) > 300.0:
+        return {
+            'ok': False,
+            'error': f'标定平移超出合理范围 ({[round(v, 1) for v in t_fc_mm]} mm)，请检查各组点位是否对应同一物理目标。',
+        }
+    rx_deg, ry_deg, rz_deg = matrix_to_rpy_deg(r_fc)
+    new_cfg = copy.deepcopy(c)
+    new_cfg['flange_to_cam'] = {
+        'x_mm': round(t_fc_mm[0], 2),
+        'y_mm': round(t_fc_mm[1], 2),
+        'z_mm': round(t_fc_mm[2], 2),
+        'rx_deg': round(rx_deg, 2),
+        'ry_deg': round(ry_deg, 2),
+        'rz_deg': round(rz_deg, 2),
+    }
+    new_cfg['calibrated'] = True
+    new_cfg['updated_at'] = datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+
+    after_errs = []
+    for q_obs, cam_xyz, p_actual_mm in parsed:
+        b_after = cam_to_base(q_obs, cam_xyz, new_cfg)['base_xyz_mm']
+        after_errs.append(math.hypot(*(p_actual_mm[i] - b_after[i] for i in range(3))))
+
+    return {
+        'ok': True,
+        'config': new_cfg,
+        'sample_count': len(parsed),
+        'before_rms_mm': round(math.sqrt(sum(e * e for e in before_errs) / n), 2),
+        'after_rms_mm': round(math.sqrt(sum(e * e for e in after_errs) / n), 2),
+        'per_point_err_mm': [round(e, 2) for e in after_errs],
     }
 
 
@@ -467,5 +653,6 @@ __all__ = [
     'flange_to_cam_matrix',
     'cam_to_base',
     'calibrate_touch_offset',
+    'calibrate_multi_point',
     'plan_vision_target',
 ]

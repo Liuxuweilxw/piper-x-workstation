@@ -454,7 +454,9 @@ export function initVision({notify,save,log,tab,session,depthApi,onCamState,onTa
 
   function clear(){
     rgb=result=null;pinnedPt=null;lastLockedTarget=null
-    $('save').disabled=true;$('sample').textContent='未取样';$('result').textContent='等待目标'
+    $('save').disabled=true
+    const lb=$('lockBlobBtn');if(lb)lb.disabled=true
+    $('sample').textContent='未取样';$('result').textContent='等待目标'
     $('sample').style.borderLeft=''
     onTargetLock?.(null)
     updateDepthCard(hoverPt)
@@ -734,6 +736,7 @@ export function initVision({notify,save,log,tab,session,depthApi,onCamState,onTa
             }
           }
           $('save').disabled=!result
+          const lb=$('lockBlobBtn');if(lb)lb.disabled=!(depthActive&&result?.xyz_mm)
           if(result){
             let txt='像素 X '+obj.x+' · Y '+obj.y+' ('+w+'×'+h+')'
             if(result.depth_mm!=null){
@@ -754,7 +757,9 @@ export function initVision({notify,save,log,tab,session,depthApi,onCamState,onTa
 
   async function fetchDepthTick(token){
     if(!depthActive||token!==depthSeq)return
-    if(document.hidden){
+    const visionVisible=!$('tab-vision')?.hidden
+    const homeVisible=!$('tab-home')?.hidden
+    if(document.hidden||(!visionVisible&&!homeVisible)){
       depthLoopTimer=setTimeout(()=>fetchDepthTick(token),250)
       return
     }
@@ -765,10 +770,13 @@ export function initVision({notify,save,log,tab,session,depthApi,onCamState,onTa
     const wantI=sel.ir&&depthInfo?.ir_active!==false
     try{
       const mkOpts=()=>({headers,cache:'no-store',signal:AbortSignal.timeout(4000)})
+      const cUrl=lastColorFid>=0?`/depth/color?since=${lastColorFid}`:'/depth/color'
+      const dUrl=lastDepthFid>=0?`/depth/map?since=${lastDepthFid}`:'/depth/map'
+      const iUrl=lastIrFid>=0?`/depth/ir?since=${lastIrFid}`:'/depth/ir'
       const [cRes,dRes,iRes]=await Promise.all([
-        wantC?fetch('/depth/color',mkOpts()):Promise.resolve(null),
-        wantD?fetch('/depth/map',mkOpts()):Promise.resolve(null),
-        wantI?fetch('/depth/ir',mkOpts()):Promise.resolve(null),
+        wantC?fetch(cUrl,mkOpts()):Promise.resolve(null),
+        wantD?fetch(dUrl,mkOpts()):Promise.resolve(null),
+        wantI?fetch(iUrl,mkOpts()):Promise.resolve(null),
       ])
       if(token!==depthSeq)return
       if(cRes&&cRes.status===200){
@@ -1057,6 +1065,27 @@ export function initVision({notify,save,log,tab,session,depthApi,onCamState,onTa
   $('clear').onclick=()=>{clear();draw()}
   $('tolerance').oninput=e=>{$('tolOut').value=e.target.value;draw()}
   $('save').onclick=()=>{if(result){save('PiPER-Target-3D',result);log('已导出 3D 定位结果 JSON')}}
+  const lockBlobBtn=$('lockBlobBtn')
+  if(lockBlobBtn){
+    lockBlobBtn.onclick=()=>{
+      if(!depthActive||!result?.xyz_mm||!result?.target){
+        notify('请先开启深度相机并在 RGB 画面中框出有效色块')
+        return
+      }
+      const w=result.imageSize?.[0]||raw.width||1
+      const h=result.imageSize?.[1]||raw.height||1
+      pinnedPt={nx:result.target.x/Math.max(1,w-1),ny:result.target.y/Math.max(1,h-1)}
+      lastLockedTarget={
+        camXyz:result.xyz_mm.slice(0,3),
+        pixel:[result.target.x,result.target.y],
+        source:'blob',
+      }
+      onTargetLock?.(lastLockedTarget)
+      draw()
+      notify(`已锁定色块中心 (${lastLockedTarget.camXyz.map(v=>v.toFixed(0)).join(', ')}) mm`)
+      log('已将色块连通域中心锁定为静止抓取目标')
+    }
+  }
   $('shot').onclick=()=>{
     const sel=getSelectedStreams()
     const isOverlay=depthActive&&(currentLayout==='overlay'||currentLayout==='tri-overlay')

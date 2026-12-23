@@ -380,7 +380,10 @@
               <div class="rowBetween"><span id="sample" class="sampleChip">未取样</span></div>
               <label class="rangeRow"><span>颜色容差</span><input id="tolerance" class="winSlider" type="range" min="10" max="150" value="65"><output id="tolOut" class="mono">65</output></label>
               <div id="result" class="resultBox">等待目标</div>
-              <button id="save" class="accent" disabled>导出 3D 定位数据 JSON</button>
+              <div class="btnGroup wrap">
+                <button id="lockBlobBtn" disabled>锁定色块中心</button>
+                <button id="save" class="accent" disabled>导出 3D 定位数据 JSON</button>
+              </div>
             </article>
           </div>
         </div>

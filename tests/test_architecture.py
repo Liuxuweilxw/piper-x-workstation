@@ -133,6 +133,120 @@ class ArchitectureTests(unittest.TestCase):
             for k in range(4):
                 self.assertAlmostEqual(js_vals[k], py_row[k], places=9, msg=f'MDH mismatch at link {idx} col {k}')
 
+    def test_jog_clearance_guard_and_dof_support(self) -> None:
+        from services.controller import Controller
+
+        c = Controller()
+        # 7-DOF NERO simulator allows jogging joint index 6 (7th axis)
+        c.command('set_model', {'model': 'nero', 'rev': c.rev})
+        c.command('jog', {'joint': 6, 'delta': 1.0, 'rev': c.rev})
+        self.assertAlmostEqual(c.data['q'][6], 1.0)
+        with self.assertRaises(Refused):
+            c.command('jog', {'joint': 7, 'delta': 1.0, 'rev': c.rev})
+
+        # 6-DOF PiPER X blocks jogs that further push a low pose below the tabletop floor
+        c.command('set_model', {'model': 'piper_x', 'rev': c.rev})
+        c.data['q'] = [0.0, 120.0, -35.0, 0.0, 0.0, 0.0]
+        from core.safety import fk_min_z
+
+        self.assertLess(fk_min_z(c.data['q']), 0.0)
+        with self.assertRaises(Refused):
+            c.command('jog', {'joint': 1, 'delta': 2.0, 'rev': c.rev})
+
+    def test_depth_stream_delta_since_and_no_gate_deadlock(self) -> None:
+        with Station() as server:
+            server.depth._color_frame = (b'abc', 'image/jpeg', 2, 1, 42)
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            try:
+                # Hold Station.gate in this thread to confirm /depth/color never deadlocks on it!
+                with server.gate:
+                    req_new = Request(
+                        server.origin + '/depth/color?since=41',
+                        headers={'X-Session': server.secret},
+                    )
+                    with urlopen(req_new, timeout=2) as r:
+                        self.assertEqual(r.status, 200)
+                        self.assertEqual(r.headers.get('X-Frame-Id'), '42')
+
+                    req_same = Request(
+                        server.origin + '/depth/color?since=42',
+                        headers={'X-Session': server.secret},
+                    )
+                    with urlopen(req_same, timeout=2) as r:
+                        self.assertEqual(r.status, 204)
+            finally:
+                server.shutdown()
+                t.join(timeout=2)
+
+    def test_multi_point_kabsch_recovers_rotation_and_translation(self) -> None:
+        from core.kinematics import fk_transform, mat4_mul, rpy_to_matrix, solve_pose_ik_best
+        from services.hand_eye import DEFAULT_HAND_EYE, calibrate_multi_point
+
+        # Ground-truth tilted extrinsics (different from DEFAULT_HAND_EYE by +6 deg rx, -4 deg ry, +5 deg rz)
+        true_fc = {'x_mm': 8.5, 'y_mm': -58.0, 'z_mm': 42.0, 'rx_deg': -9.0, 'ry_deg': -4.0, 'rz_deg': 5.0}
+        r_true = rpy_to_matrix(true_fc['rx_deg'], true_fc['ry_deg'], true_fc['rz_deg'])
+        t_fc_true = [
+            [r_true[0][0], r_true[0][1], r_true[0][2], true_fc['x_mm'] / 1000.0],
+            [r_true[1][0], r_true[1][1], r_true[1][2], true_fc['y_mm'] / 1000.0],
+            [r_true[2][0], r_true[2][1], r_true[2][2], true_fc['z_mm'] / 1000.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ]
+
+        # Synthesize 4 non-coplanar reachable touch poses and back-project their TCP into camera optical frame
+        from core.kinematics import fk_tcp_pose_mm_deg
+
+        q_obs = [0.0, 50.0, -68.0, 10.0, 0.0, 0.0]
+        t_bf = fk_transform(q_obs)
+        t_bc = mat4_mul(t_bf, t_fc_true)
+        touch_qs = [
+            [0.0, 60.0, -70.0, 10.0, 0.0, 0.0],
+            [20.0, 55.0, -65.0, -15.0, 0.0, 0.0],
+            [-22.0, 72.0, -82.0, 25.0, 0.0, 0.0],
+            [12.0, 48.0, -88.0, -25.0, 15.0, 0.0],
+        ]
+        samples = []
+        for qt in touch_qs:
+            tcp = fk_tcp_pose_mm_deg(qt)
+            assert tcp is not None
+            diff = [tcp[i] / 1000.0 - t_bc[i][3] for i in range(3)]
+            cp_mm = [
+                round((t_bc[0][col] * diff[0] + t_bc[1][col] * diff[1] + t_bc[2][col] * diff[2]) * 1000.0, 3)
+                for col in range(3)
+            ]
+            samples.append({'q_obs': q_obs, 'cam_xyz_mm': cp_mm, 'q_touch': qt})
+
+        res = calibrate_multi_point(samples, DEFAULT_HAND_EYE)
+        self.assertTrue(res['ok'], res)
+        self.assertGreater(res['before_rms_mm'], 10.0)
+        self.assertLess(res['after_rms_mm'], 0.8)
+        fc = res['config']['flange_to_cam']
+        self.assertAlmostEqual(fc['x_mm'], true_fc['x_mm'], delta=1.5)
+        self.assertAlmostEqual(fc['y_mm'], true_fc['y_mm'], delta=1.5)
+        self.assertAlmostEqual(fc['z_mm'], true_fc['z_mm'], delta=1.5)
+
+    def test_depth_camera_watchdog_stops_on_no_frames(self) -> None:
+        from hardware.depth_camera import DepthCamera
+
+        class FakeOb:
+            def call(self, name, *args):
+                if name == 'ob_pipeline_wait_for_frameset':
+                    return None
+                return None
+
+            def quiet_call(self, name, *args):
+                return None
+
+        cam = DepthCamera()
+        cam._ob = FakeOb()  # type: ignore[assignment]
+        cam._pipeline = object()
+        cam._running = True
+        cam.STARTUP_FRAME_TIMEOUT_S = 0.05
+        cam._stop_evt.clear()
+        cam._loop()
+        self.assertFalse(cam._running)
+        self.assertIn('未收到有效帧', cam._error)
+
 
 if __name__ == '__main__':
     unittest.main()
