@@ -304,6 +304,7 @@ function buildAxes() {
 // Gripper Slider & Numeric Input
 const gSlider = $('gripSlider')
 const gInput = $('gripInput')
+let gripSpeed = 15
 const sendGripTarget = () => {
   const val = parseFloat(gInput.value)
   if (!Number.isFinite(val)) { notify('请输入有效夹爪宽度 (0–100 mm)'); return }
@@ -311,7 +312,7 @@ const sendGripTarget = () => {
   gInput.value = w.toFixed(1)
   gSlider.value = String(w)
   activeEditingGrip = false
-  send('set_gripper', { width: +w.toFixed(1) }, `夹爪 → ${w.toFixed(1)} mm`)
+  send('set_gripper', { width: +w.toFixed(1), speed: gripSpeed }, `夹爪 → ${w.toFixed(1)} mm (${gripSpeed} mm/s)`)
 }
 gSlider.onpointerdown = () => { activeEditingGrip = true }
 gSlider.oninput = () => { activeEditingGrip = true; gInput.value = (+gSlider.value).toFixed(1) }
@@ -325,11 +326,18 @@ gInput.oninput = () => {
 gInput.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); sendGripTarget() } }
 $('gripGo').onclick = sendGripTarget
 
+$('gripSpeeds')?.querySelectorAll('button').forEach(b => {
+  b.onclick = () => {
+    $('gripSpeeds').querySelector('.chosen')?.classList.remove('chosen')
+    b.classList.add('chosen')
+    gripSpeed = parseFloat(b.dataset.gspd) || 15
+  }
+})
 document.querySelectorAll('[data-grip]').forEach(b => {
-  b.onclick = () => send('grip', { delta: +b.dataset.grip }, `夹爪点动 ${b.dataset.grip} mm`)
+  b.onclick = () => send('grip', { delta: +b.dataset.grip, speed: gripSpeed }, `夹爪点动 ${b.dataset.grip} mm`)
 })
 document.querySelectorAll('[data-grip-set]').forEach(b => {
-  b.onclick = () => send('set_gripper', { width: +b.dataset.gripSet }, `夹爪 → ${b.dataset.gripSet} mm`)
+  b.onclick = () => send('set_gripper', { width: +b.dataset.gripSet, speed: gripSpeed }, `夹爪 → ${b.dataset.gripSet} mm (${gripSpeed} mm/s)`)
 })
 
 // Segmented controls

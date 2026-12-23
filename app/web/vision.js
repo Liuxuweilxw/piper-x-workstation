@@ -62,7 +62,6 @@ export function getLayoutsForStreams({rgb=false,depth=false,ir=false}={}){
     const [a,b]=tags
     const out=[
       {id:'split-h',label:'左右并排',title:`左右并排 (${a} | ${b})`,svg:makeSvg(svgBox(1.5,1.5,16.5,19,a)+svgBox(20,1.5,16.5,19,b))},
-      {id:'split-v',label:'上下分屏',title:`上下分屏 (${a} / ${b})`,svg:makeSvg(svgBox(1.5,1.5,35,8.5,a)+svgBox(1.5,12,35,8.5,b))},
     ]
     if(rgb&&depth){
       out.push({
@@ -80,22 +79,10 @@ export function getLayoutsForStreams({rgb=false,depth=false,ir=false}={}){
 
   return [
     {
-      id:'tri-hero',
-      label:'主副屏',
-      title:'主副屏（左 R 主画面，右 D/I 副画面）',
-      svg:makeSvg(svgBox(1.5,1.5,21.5,19,'R')+svgBox(25,1.5,11.5,8.5,'D')+svgBox(25,12,11.5,8.5,'I')),
-    },
-    {
       id:'tri-cols',
       label:'三列并排',
       title:'三列并排 (R | D | I)',
       svg:makeSvg(svgBox(1.5,1.5,10.5,19,'R')+svgBox(13.75,1.5,10.5,19,'D')+svgBox(26,1.5,10.5,19,'I')),
-    },
-    {
-      id:'tri-top',
-      label:'上主下二',
-      title:'上主下二（上 R 主画面，下 D/I 副画面）',
-      svg:makeSvg(svgBox(1.5,1.5,35,9,'R')+svgBox(1.5,12,16.5,8.5,'D')+svgBox(20,12,16.5,8.5,'I')),
     },
     {
       id:'tri-overlay',
@@ -164,7 +151,7 @@ export function initVision({notify,save,log,tab,session,depthApi,onCamState,onTa
   const chkRgb=$('chkRgb'),chkDepth=$('chkDepth'),chkIr=$('chkIr')
   const chipDepth=$('chipDepth'),chipIr=$('chipIr')
   const layoutPicker=$('layoutPicker')
-  const paneRgb=$('paneRgb'),paneDepth=$('paneDepth'),paneIr=$('paneIr'),rgbWait=$('rgbWait'),rgbTag=$('rgbTag')
+  const paneRgb=$('paneRgb'),paneDepth=$('paneDepth'),paneIr=$('paneIr'),rgbWait=$('rgbWait'),rgbTag=$('rgbTag'),depthTag=$('depthTag'),irTag=$('irTag')
   const depthBar=$('depthBar')
   const canvas=$('pixels'),ctx=canvas.getContext('2d')
   const depthCanvas=$('depthCanvas'),dctx=depthCanvas.getContext('2d')
@@ -186,7 +173,7 @@ export function initVision({notify,save,log,tab,session,depthApi,onCamState,onTa
   let orbbecSel={rgb:true,depth:true,ir:true}
   let layoutPrefs={}
   let lastLayoutKey=''
-  let currentLayout='tri-hero'
+  let currentLayout='tri-cols'
 
   function isOrbbecSource(){
     return !sourceSel.value||sourceSel.value==='orbbec'
@@ -341,7 +328,7 @@ export function initVision({notify,save,log,tab,session,depthApi,onCamState,onTa
     }
     if(!depthActive||!pt||!depthMeta){
       $('dPixel').textContent='—';$('dZ').textContent='—';$('dX').textContent='—';$('dY').textContent='—'
-      $('miniDepthSample').textContent=depthActive&&depthMeta?'点击视觉页测距':'—'
+      const msEl=$('miniDepthSample');if(msEl)msEl.textContent=depthActive&&depthMeta?'点击视觉页测距':'—'
       onTargetSample?.(null)
       return
     }
@@ -351,13 +338,13 @@ export function initVision({notify,save,log,tab,session,depthApi,onCamState,onTa
       $('dZ').textContent=m.depth_mm.toFixed(1)+' mm'
       $('dX').textContent=m.x_mm!=null?(m.x_mm.toFixed(1)+' mm'):'无内参'
       $('dY').textContent=m.y_mm!=null?(m.y_mm.toFixed(1)+' mm'):'无内参'
-      $('miniDepthSample').textContent='中心/锁定 Z = '+m.depth_mm.toFixed(0)+' mm'
+      const msEl=$('miniDepthSample');if(msEl)msEl.textContent='中心/锁定 Z = '+m.depth_mm.toFixed(0)+' mm'
       if(m.x_mm!=null&&m.y_mm!=null){
         onTargetSample?.({camXyz:[m.x_mm,m.y_mm,m.depth_mm],pixel:[m.u,m.v],source:pinnedPt?'pin':'hover'})
       }
     }else{
       $('dZ').textContent='无效';$('dX').textContent='—';$('dY').textContent='—'
-      $('miniDepthSample').textContent='Z = 无效'
+      const msEl=$('miniDepthSample');if(msEl)msEl.textContent='Z = 无效'
       onTargetSample?.(null)
     }
   }
@@ -448,8 +435,8 @@ export function initVision({notify,save,log,tab,session,depthApi,onCamState,onTa
 
   function status(message){
     syncLayout()
-    $('camInfo').textContent=message
-    $('miniCamInfo').textContent=message
+    const ciEl=$('camInfo');if(ciEl)ciEl.textContent=message
+    const mcEl=$('miniCamInfo');if(mcEl)mcEl.textContent=message
   }
 
   function clear(){
@@ -854,13 +841,26 @@ export function initVision({notify,save,log,tab,session,depthApi,onCamState,onTa
         }catch(err){
           console.error('vision draw error:',err)
         }
+        const isOv=currentLayout==='overlay'||currentLayout==='tri-overlay'
+        const aTxt=sel.rgb&&sel.depth?(depthInfo?.align==='hw'?' · D2C 硬件':depthInfo?.align==='sw'?' · D2C 软件':' · 未对齐'):''
+        if(rgbTag){
+          const rSize=hasDepthColor?` · ${raw.width}×${raw.height}`:' · 等待中'
+          rgbTag.textContent=(isOv?'RGB + Depth 叠加':'RGB 彩色')+rSize+(isOv?aTxt:'')
+        }
+        if(depthTag){
+          const dSize=depthMeta?` · ${depthMeta.w}×${depthMeta.h}`:' · 等待中'
+          depthTag.textContent='Depth 深度'+dSize+aTxt
+        }
+        if(irTag){
+          const iSize=irMeta?` · ${irMeta.w}×${irMeta.h}`+(irMeta.bitDepth?` (${irMeta.bitDepth}bit)`:''):' · 无信号'
+          irTag.textContent='IR 红外'+iSize
+        }
         const parts=[]
         if(sel.rgb)parts.push('RGB '+(hasDepthColor?`${raw.width}×${raw.height}`:'等待中'))
         if(sel.depth)parts.push('深度 '+(depthMeta?`${depthMeta.w}×${depthMeta.h}`:'等待'))
         if(sel.ir)parts.push('红外 '+(irMeta?`${irMeta.w}×${irMeta.h}`+(irMeta.bitDepth?`(${irMeta.bitDepth}bit)`:''):'无'))
-        const aTxt=sel.rgb&&sel.depth?(depthInfo?.align==='hw'?' · D2C 硬件':depthInfo?.align==='sw'?' · D2C 软件':' · 未对齐'):''
-        $('camInfo').textContent=parts.join(' · ')+aTxt
-        $('miniCamInfo').textContent=parts.join(' · ')
+        const ciEl=$('camInfo');if(ciEl)ciEl.textContent=parts.join(' · ')+aTxt
+        const mcEl=$('miniCamInfo');if(mcEl)mcEl.textContent=parts.join(' · ')
       }
     }catch(err){
       if(err?.name!=='AbortError'&&err?.name!=='TimeoutError'){

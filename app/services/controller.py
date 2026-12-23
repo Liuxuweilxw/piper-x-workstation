@@ -368,6 +368,24 @@ class Controller:
         if plan['mode'] == 'grip_move':
             tw = plan['target_width']
             cw = d['width']
+            # Software speed ramp for AgileX gripper (CAN 0x159 has no native velocity field)
+            cmd_w = plan.get('cmd_width')
+            ramp_spd = float(plan.get('speed_mm_s') or 0.0)
+            if cmd_w is not None and ramp_spd > 0.0 and abs(cmd_w - tw) > 0.05:
+                dt = max(0.0, now - plan.get('ramp_ts', now))
+                plan['ramp_ts'] = now
+                step_w = ramp_spd * dt
+                if step_w > 0.01:
+                    cmd_w = tw if abs(tw - cmd_w) <= step_w else cmd_w + math.copysign(step_w, tw - cmd_w)
+                    plan['cmd_width'] = cmd_w
+                    self.hw.tool.move_gripper_m(value=cmd_w / 1000.0, force=0.5)
+                plan['still_since'] = now
+                if now > plan['deadline']:
+                    self.pending = None
+                    self.notice = '夹爪已停稳（可能受阻或已达物理限位）'
+                    self.notice_id += 1
+                    self.rev += 1
+                return
             if cw is None or abs(cw - tw) <= 1.8:
                 self.pending = None
                 self.rev += 1
@@ -717,30 +735,47 @@ class Controller:
         self.next_move = time.monotonic() + (0.25 if self.hw else 0.0)
         self.rev += 1
 
+    def _start_gripper_ramp(self, target_width: float, cur_width: float, speed_mm_s: float = 15.0) -> None:
+        assert self.hw is not None
+        spd = max(5.0, min(100.0, float(speed_mm_s)))
+        travel = abs(target_width - cur_width)
+        now = time.monotonic()
+        init_step = min(travel, max(1.0, spd * 0.08))
+        cmd_w = target_width if travel <= init_step else cur_width + math.copysign(init_step, target_width - cur_width)
+        self.hw.tool.move_gripper_m(value=cmd_w / 1000.0, force=0.5)
+        self.pending = dict(
+            mode='grip_move',
+            waypoints=[],
+            step=0,
+            target_width=target_width,
+            cmd_width=cmd_w,
+            speed_mm_s=spd,
+            ramp_ts=now,
+            last_w=cur_width,
+            still_since=now,
+            phase='move',
+            started=now,
+            deadline=now + max(4.0, travel / spd + 3.0),
+            grip_deadline=now,
+            grip_zero=False,
+        )
+
     def _cmd_set_gripper(self, body: dict[str, Any], state: dict[str, Any]) -> None:
         w = body.get('width')
         require(state['width'] is not None, '请检查夹爪反馈和宽度模式。')
         require(type(w) in (int, float) and math.isfinite(w), '夹爪目标宽度无效。')
+        raw_spd = body.get('speed')
         width = max(0.0, min(100.0, float(w)))
         if abs(width - state['width']) < 0.2:
             self.rev += 1
             return
         if self.hw:
-            self.hw.tool.move_gripper_m(value=width / 1000.0, force=0.5)
-            now = time.monotonic()
-            self.pending = dict(
-                mode='grip_move',
-                waypoints=[],
-                step=0,
-                target_width=width,
-                last_w=state['width'],
-                still_since=now,
-                phase='move',
-                started=now,
-                deadline=now + 4.0,
-                grip_deadline=now,
-                grip_zero=False,
-            )
+            if raw_spd is not None:
+                require(type(raw_spd) in (int, float) and math.isfinite(raw_spd) and 5.0 <= raw_spd <= 100.0,
+                        '夹爪速度需在 5 至 100 mm/s 之间。')
+                self._start_gripper_ramp(width, float(state['width']), float(raw_spd))
+            else:
+                self._start_gripper_ramp(width, float(state['width']), 15.0)
         else:
             self.data['width'] = round(width, 1)
         self.next_move = time.monotonic() + (0.25 if self.hw else 0.0)
@@ -928,11 +963,18 @@ class Controller:
             else:
                 self.data['q'] = q
         elif action == 'grip':
-            require(state['width'] is not None and abs(delta) == 5, '请检查夹爪反馈和宽度模式。')
+            require(state['width'] is not None, '请检查夹爪反馈和宽度模式。')
+            require(abs(delta) in (1, 2, 5, 10), '夹爪微调步长无效（仅支持 1 / 2 / 5 / 10 mm）。')
+            raw_spd = body.get('speed')
             width = min(100, max(0, state['width'] + delta))
             require(width != state['width'], '夹爪已到限位。')
             if self.hw:
-                self.hw.tool.move_gripper_m(value=width / 1000.0, force=0.5)
+                if raw_spd is not None:
+                    require(type(raw_spd) in (int, float) and math.isfinite(raw_spd) and 5.0 <= raw_spd <= 100.0,
+                            '夹爪速度需在 5 至 100 mm/s 之间。')
+                    self._start_gripper_ramp(float(width), float(state['width']), float(raw_spd))
+                else:
+                    self.hw.tool.move_gripper_m(value=width / 1000.0, force=0.5)
             else:
                 self.data['width'] = width
         else:

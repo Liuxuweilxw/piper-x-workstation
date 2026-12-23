@@ -40,15 +40,15 @@ test('getLayoutsForStreams returns context-aware layouts for 1, 2, and 3 streams
   )
   assert.deepEqual(
     getLayoutsForStreams({ rgb: true, depth: true }).map(x => x.id),
-    ['split-h', 'split-v', 'overlay'],
+    ['split-h', 'overlay'],
   )
   assert.deepEqual(
     getLayoutsForStreams({ depth: true, ir: true }).map(x => x.id),
-    ['split-h', 'split-v'],
+    ['split-h'],
   )
   assert.deepEqual(
     getLayoutsForStreams({ rgb: true, depth: true, ir: true }).map(x => x.id),
-    ['tri-hero', 'tri-cols', 'tri-top', 'tri-overlay'],
+    ['tri-cols', 'tri-overlay'],
   )
 })
 

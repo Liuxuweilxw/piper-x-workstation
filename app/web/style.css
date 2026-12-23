@@ -383,7 +383,7 @@ button.iconBtn:hover:enabled { background: var(--bg-hover); color: var(--ink); }
 /* Home Grid */
 .homeGrid {
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(380px, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(380px, 430px);
   gap: 14px;
   align-items: start;
 }
@@ -470,16 +470,16 @@ button.iconBtn:hover:enabled { background: var(--bg-hover); color: var(--ink); }
 .rehearsalBar button { height: 26px; padding: 0 9px; font-size: 11.5px; }
 
 /* Mini Camera Card */
-.miniCamBody { padding: 12px 14px; display: grid; gap: 8px; }
+.miniCamBody { padding: 0; display: grid; }
 .miniCanvasWrap {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  min-height: 112px;
-  border-radius: 8px;
-  background: #14181c;
-  padding: 6px;
+  gap: 2px;
+  min-height: 160px;
+  background: #0d1115;
+  padding: 0;
   align-items: center;
+  overflow: hidden;
 }
 .miniCanvasWrap.cols-1 { grid-template-columns: 1fr; }
 .miniCanvasWrap.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -487,13 +487,13 @@ button.iconBtn:hover:enabled { background: var(--bg-hover); color: var(--ink); }
 .miniCanvasWrap canvas {
   width: 100%;
   height: auto;
-  max-height: 132px;
+  max-height: 260px;
   object-fit: contain;
-  border-radius: 4px;
+  border-radius: 0;
   background: #0d1115;
+  display: block;
 }
 .miniCanvasWrap .emptyBox { grid-column: 1 / -1; color: #b7c2cc; }
-.miniCamFoot { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 
 /* Joint Controls */
 .subOptions {
@@ -599,15 +599,20 @@ button.iconBtn:hover:enabled { background: var(--bg-hover); color: var(--ink); }
 .gripPresets button { flex: 1; min-width: 68px; height: 30px; font-size: 12px; padding: 0 8px; }
 
 /* Vision & Depth Page */
-.visionToolbar { padding: 12px 16px; display: grid; gap: 10px; }
-.vtRow { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.vtRow.secondary { padding-top: 8px; border-top: 1px solid var(--border); }
+.visionToolbar { padding: 8px 12px; }
+.vtRow { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.vtRow > .btnGroup { gap: 6px; }
+.vtSource { max-width: 210px; text-overflow: ellipsis; }
+.vtRight { margin-left: auto; flex-shrink: 0; }
+.vtSep { width: 1px; height: 22px; background: var(--border-strong); margin: 0 2px; flex-shrink: 0; }
+.vpFoot { padding: 6px 12px; border-top: 1px solid var(--border); background: var(--bg-subtle); font-size: 12px; }
 .inlineField, .checkField {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   font-size: 12.5px;
   color: var(--ink-2);
+  white-space: nowrap;
 }
 .inlineField .winSelect { height: 29px; font-size: 12.5px; }
 .checkField input { accent-color: var(--accent); width: 15px; height: 15px; cursor: pointer; }
@@ -685,53 +690,55 @@ button.iconBtn:hover:enabled { background: var(--bg-hover); color: var(--ink); }
 .layoutBtn svg { width: 38px; height: 22px; display: block; }
 
 .visionGrid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.85fr) minmax(290px, 1fr);
+  display: flex;
+  flex-direction: column;
   gap: 14px;
-  align-items: start;
+}
+.visionGrid > .colStack {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  align-items: stretch;
+}
+.visionGrid > .colStack > .card {
+  height: 100%;
+  align-content: start;
 }
 .viewportCard { padding: 12px; }
 .camFrame {
   position: relative;
-  min-height: 300px;
+  min-height: 260px;
   border-radius: 8px;
   background: #14191e;
-  display: grid;
+  display: flex;
+  justify-content: center;
+  align-items: center;
   gap: 8px;
   padding: 8px;
+}
+.camFrame.layout-single,
+.camFrame.layout-split-h,
+.camFrame.layout-overlay,
+.camFrame.layout-tri-cols,
+.camFrame.layout-tri-overlay {
+  display: flex;
+  justify-content: center;
   align-items: center;
 }
-.camFrame.layout-single { grid-template-columns: 1fr; }
-.camFrame.layout-single .streamPane { max-height: 540px; }
-.camFrame.layout-split-h { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.camFrame.layout-split-v { grid-template-columns: 1fr; }
-.camFrame.layout-split-v .streamPane { max-height: 360px; }
-.camFrame.layout-overlay { grid-template-columns: 1fr; }
-.camFrame.layout-overlay .streamPane { max-height: 540px; }
-.camFrame.layout-tri-hero {
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  align-items: stretch;
-}
-.camFrame.layout-tri-hero #paneRgb {
-  grid-row: 1 / span 2;
-  aspect-ratio: auto;
-  height: 100%;
-}
-.camFrame.layout-tri-cols { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.camFrame.layout-tri-top { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.camFrame.layout-tri-top #paneRgb {
-  grid-column: 1 / -1;
-  max-height: 380px;
-}
-.camFrame.layout-tri-overlay { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .streamPane {
   position: relative;
   display: grid;
   place-items: center;
+  flex: 0 0 calc((100% - 16px) / 3);
+  width: calc((100% - 16px) / 3);
+  max-width: calc((100% - 16px) / 3);
   border-radius: 6px;
   overflow: hidden;
   background: #0d1116;
   aspect-ratio: 4 / 3;
+}
+.camFrame .emptyBox {
+  flex: 1;
 }
 .streamPane canvas {
   width: 100%;
@@ -1064,7 +1071,7 @@ button.iconBtn:hover:enabled { background: var(--bg-hover); color: var(--ink); }
 /* Responsive */
 @media (max-width: 1120px) {
   .homeGrid { grid-template-columns: 1fr; }
-  .visionGrid { grid-template-columns: 1fr; }
+  .visionGrid > .colStack { grid-template-columns: 1fr; }
   .diagGrid, .dsGrid { grid-template-columns: 1fr; }
 }
 @media (max-width: 820px) {
