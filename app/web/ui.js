@@ -149,10 +149,11 @@ function ask(title, text, ok, fn, altText, altFn, checkboxText, checkboxDefault 
 $('help').onclick = () =>
   ask(
     'PiPER X Windows 11 工作站使用指南',
-    '1. 启动与归零：连接真机时默认勾选「连接后立即自动安全归零」，系统会先闭合夹爪，再沿防刮擦路径抬高并回正至 0°。\n\n' +
-      '2. 精准控制：支持滑动条拖动、输入框键入目标角度（按 Enter 或点「前往」）与微调点动。每次动作到位前自动锁定下一次调节，确保安全。\n\n' +
-      '3. 视觉与深度：在「视觉与深度」页选择相机，勾选 RGB / 深度 / 红外并点击「开启相机」，即可按占位布局图标自由切换视图；点击画面即可获取 3D 坐标 (X, Y, Z) mm。\n\n' +
-      '4. 断开与安全：断开时可选「回零复位并断开」或「直接断开」。键盘 Space 可触发急停（非输入框焦点时），Esc 可停止预演/取消播放/清除虚影。',
+    '1. 启动与归零：连接真机时默认勾选「连接后立即自动安全归零」，系统会先闭合夹爪，再沿防刮擦路径抬高并回正至 0°；顶栏实时显示 CAN 帧率、使能轴数与当前运动阶段。\n\n' +
+      '2. 三维视口操作：支持鼠标左键拖动旋转、右键拖动 1:1 跟手平移（兼容中键与 Shift+左键）、滚轮平滑缩放（45%～350%），点击右上角旋转图标可一键还原视角与平移中心。\n\n' +
+      '3. 精准控制：支持关节滑块/键入角度与末端笛卡尔（TCP / 法兰）3D 虚影预览控制。每次动作到位前自动锁定下一次调节，确保安全。\n\n' +
+      '4. 视觉联动与采集：在「视觉与深度」页勾选 RGB / 深度 / 红外并开启相机，点击静止物体即可锁定其基座世界坐标并规划安全抓取；在「数据采集」页可同步录制 RGB-D/IR 与运动学数据包。\n\n' +
+      '5. 断开与急停：断开时可选「回零复位并断开」或「直接断开」。键盘 Space 可触发急停（非输入框焦点时），Esc 可停止预演/取消播放/清除虚影。',
     '知道了',
   )
 
@@ -813,21 +814,34 @@ function render() {
   wasHoming = homing
   wasDisconnecting = disc
 
+  const stage = s.stage ? ` · ${s.stage}` : ''
+  const isWaiting = !!(s.waiting || s.moving || homing || disc || playing)
+
   $('mode').textContent = live ? '真机模式' : '模拟模式'
   $('mode').className = 'pill ' + (live ? 'real' : '')
   $('pillModel').textContent = live ? `${s.model_name || 'PiPER X'} · ${s.fw}` : `${s.model_name || 'PiPER X'} (${s.dof || 6}轴)`
-  $('ready').textContent = error ? '已暂停' : disc ? '复位中' : homing ? '归零中' : playing ? '播放中' : !homed ? '待归零' : locked ? '已锁定' : s.waiting || s.moving ? '等待到位' : '就绪'
+  $('pillBus').hidden = !live
+  if (live) {
+    $('pillBus').textContent = `CAN 0 · ${s.enabled ?? '—'}/${s.dof || 6} 轴使能 · ${s.can_fps || 0} Hz`
+  }
+
+  $('ready').textContent = error
+    ? '已暂停'
+    : disc
+      ? `复位中${stage}`
+      : homing
+        ? `归零中${stage}`
+        : playing
+          ? `播放中${stage}`
+          : !homed
+            ? '待归零'
+            : locked
+              ? '已锁定'
+              : (s.waiting || s.moving)
+                ? `等待到位${stage}`
+                : '就绪'
   $('ready').className = 'pill ready' + (!locked && !error && homed && !homing && !disc && !s.waiting && !s.moving ? ' on' : '')
-
-  const stage = s.stage ? ` · ${s.stage}` : ''
-  $('status').textContent = live
-    ? `CAN 0 · ${s.fw || '—'} · ${s.enabled ?? '—'}/${s.dof || 6} 轴使能 · ${s.can_fps || 0} Hz` +
-      (disc ? ` · 自动复位断开中${stage}` : homing ? ` · 安全归零中${stage}` : playing ? ` · 播放中${stage}` : !homed ? ' · 请先执行全部归零' : '')
-    : `模拟模式（${s.model_name || 'PiPER X'}）` + (playing ? ` · 模拟播放中${stage}` : s.waiting ? ` · 模拟运动中${stage}` : ' · 不向真机发送指令')
-
-  const isWaiting = !!(s.waiting || s.moving || homing || disc || playing)
-  $('waitWrap').hidden = !isWaiting
-  $('waitText').textContent = disc ? `自动复位断开中${stage}` : homing ? `正在安全归零${stage}` : playing ? `正在播放动作${stage}` : `等待上一次动作到位${stage}…`
+  $('tbProgress').hidden = !isWaiting
 
   const canRecover = !error || !!s.recoverable
   $('lock').textContent = live
@@ -953,7 +967,9 @@ async function send(action, params = {}, message) {
   render()
   if (action === 'connect') {
     $('diagnosis').hidden = true
-    $('status').textContent = '正在检查 CAN 反馈和固件版本…'
+    $('pillBus').hidden = false
+    $('pillBus').textContent = 'CAN 0 · 正在检查反馈…'
+    $('tbProgress').hidden = false
   }
   try {
     const next = await armApi(action, { ...params, rev: s?.rev, ticket: s?.ticket })

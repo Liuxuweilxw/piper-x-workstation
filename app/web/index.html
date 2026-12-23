@@ -23,6 +23,7 @@
       <div class="tbPills">
         <span class="pill" id="mode">正在启动</span>
         <span class="pill neutral" id="pillModel">PiPER X</span>
+        <span class="pill neutral tabular" id="pillBus" hidden>CAN 0</span>
         <span class="pill neutral" id="pillCam">相机未开启</span>
         <span class="pill rec" id="pillRec" hidden>● 录包中</span>
         <span class="pill ready" id="ready">—</span>
@@ -37,6 +38,7 @@
       <button id="connect" class="accent"><i data-i="plug"></i><span>连接真机</span></button>
       <button id="stop" class="danger"><i data-i="stop"></i><span>软件急停</span></button>
     </div>
+    <div id="tbProgress" class="tbProgress" hidden aria-hidden="true"><em></em></div>
   </header>
 
   <div class="shell">
@@ -60,13 +62,6 @@
         <button id="dismiss" class="subtleBtn">收起</button>
       </div>
       <div id="driverAlert" class="infoBar warn" hidden role="status"></div>
-      <div id="statusBar" class="statusStrip">
-        <span id="status">正在连接本机服务…</span>
-        <div id="waitWrap" class="waitWrap" hidden>
-          <span id="waitText">正在等待上一次动作到位…</span>
-          <div class="indetBar"><em></em></div>
-        </div>
-      </div>
 
       <!-- TAB 1: 控制台 -->
       <section id="tab-home" class="tabPage">
@@ -85,7 +80,7 @@
                 </div>
               </div>
               <div class="sceneWrap">
-                <div id="scene" aria-label="可拖动旋转的 PiPER X 实机三维姿态预览"></div>
+                <div id="scene" aria-label="支持左键旋转、右键平移和滚轮缩放的 PiPER X 实机三维姿态预览"></div>
                 <div class="poseHud" id="poseHud">
                   <div><small>X</small><b id="fpX">—</b></div>
                   <div><small>Y</small><b id="fpY">—</b></div>
@@ -98,7 +93,7 @@
                   <span id="rehearsalText">正在 3D 虚影预演…</span>
                   <button id="stopRehearsal" class="subtleBtn">停止预演</button>
                 </div>
-                <div class="sceneHint"><span id="sceneHintText">PiPER X 实机模型 · 拖动旋转 · 滚轮缩放</span><span id="zoom">100%</span></div>
+                <div class="sceneHint"><span id="sceneHintText">PiPER X 实机模型 · 左键旋转 · 右键平移 · 滚轮缩放</span><span id="zoom">100%</span></div>
               </div>
               <div class="quickPoses">
                 <span class="muted">安全快捷姿态</span>
@@ -593,7 +588,7 @@
       </section>
 
       <footer class="appFooter">
-        <span>PiPER X 工作站 · Windows 11 Fluent Edition · v2.0</span>
+        <span>PiPER X 工作站 · Windows 11 Fluent Edition · v2.1.1</span>
         <span>软件急停依赖本机通信，操作真机时请确保硬件急停或电源开关随时可及。</span>
       </footer>
     </main>

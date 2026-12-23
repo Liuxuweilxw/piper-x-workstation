@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { PIPER_X_MDH, fkTransform, camToBase, wrap180 } from '../app/web/js/kinematics.js'
+import { PIPER_X_MDH, fkTransform, camToBase, wrap180, computeOrbitPanDelta } from '../app/web/js/kinematics.js'
 import { detect, getLayoutsForStreams } from '../app/web/vision.js'
 
 test('wrap180 normalizes angles into [-180, 180]', () => {
@@ -72,4 +72,21 @@ test('detect finds largest 4-connected colored region centroid', () => {
   assert.equal(blob.height, 8)
   assert.equal(blob.x, 12)
   assert.equal(blob.y, 10)
+})
+
+test('computeOrbitPanDelta gives 1:1 pixel-accurate orthographic screen pan', () => {
+  // At theta=0, phi=0 (looking from +Z toward origin, +X right, +Y up):
+  // viewHeight=360 px, frustumHalfH=3.6 => 2*3.6 / 360 = 0.02 world units/px
+  // Dragging 50 px right (dx=+50) shifts camera target -1.0 along X; dragging 25 px down (dy=+25) shifts target +0.5 along Y
+  const [dx0, dy0, dz0] = computeOrbitPanDelta(50, 25, 360, 3.6, 0, 0)
+  assert.ok(Math.abs(dx0 - (-1.0)) < 1e-9)
+  assert.ok(Math.abs(dy0 - 0.5) < 1e-9)
+  assert.ok(Math.abs(dz0) < 1e-9)
+
+  // At theta=PI/2, phi=0 (looking from +X toward origin, screen-right is -Z):
+  // Dragging 50 px right shifts target +1.0 along Z
+  const [dx90, dy90, dz90] = computeOrbitPanDelta(50, 0, 360, 3.6, Math.PI / 2, 0)
+  assert.ok(Math.abs(dx90) < 1e-9)
+  assert.ok(Math.abs(dy90) < 1e-9)
+  assert.ok(Math.abs(dz90 - 1.0) < 1e-9)
 })

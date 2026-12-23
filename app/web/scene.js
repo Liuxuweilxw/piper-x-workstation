@@ -1,5 +1,5 @@
 import * as T from './three.js'
-import { PIPER_X_MDH } from './js/kinematics.js'
+import { PIPER_X_MDH, computeOrbitPanDelta } from './js/kinematics.js'
 
 export { PIPER_X_MDH }
 
@@ -428,7 +428,14 @@ export function createScene() {
     paint()
   }
 
-  let theta, phi, zoom, drag
+  const DEFAULT_TARGET = [-0.15, 1.85, 0.0]
+  let theta = 0.40
+  let phi = 0.25
+  let zoom = 1.0
+  let [tx, ty, tz] = DEFAULT_TARGET
+  let lastFrustumHalfH = 3.0
+  let drag = null
+
   function paint() {
     const w = host.clientWidth, h = host.clientHeight
     if (!w || !h) return
@@ -436,11 +443,11 @@ export function createScene() {
       renderer.setSize(w, h, false)
     }
     const v = Math.max(3.0, 3.0 * h / w) / zoom
+    lastFrustumHalfH = v
     camera.top = v
     camera.bottom = -v
     camera.left = -v * w / h
     camera.right = -camera.left
-    const tx = -0.15, ty = 1.85, tz = 0.0
     const dist = 14
     camera.position.set(
       tx + dist * Math.sin(theta) * Math.cos(phi),
@@ -458,24 +465,62 @@ export function createScene() {
     theta = 0.40
     phi = 0.25
     zoom = 1.0
+    ;[tx, ty, tz] = DEFAULT_TARGET
     paint()
   }
 
+  function endDrag() {
+    drag = null
+    host.classList.remove('orbiting', 'panning')
+  }
+
+  host.addEventListener('contextmenu', e => e.preventDefault())
   host.onpointerdown = e => {
-    drag = e
+    if (![0, 1, 2].includes(e.button)) return
+    const isPan = e.button === 2 || e.button === 1 || (e.button === 0 && e.shiftKey)
+    if (isPan) e.preventDefault()
+    drag = {
+      pointerId: e.pointerId,
+      mode: isPan ? 'pan' : 'rotate',
+      clientX: e.clientX,
+      clientY: e.clientY,
+    }
+    host.classList.toggle('panning', isPan)
+    host.classList.toggle('orbiting', !isPan)
     host.setPointerCapture(e.pointerId)
   }
-  host.onlostpointercapture = () => (drag = null)
+  host.onpointerup = e => {
+    if (drag && e.pointerId === drag.pointerId) endDrag()
+  }
+  host.onpointercancel = endDrag
+  host.onlostpointercapture = endDrag
   host.onpointermove = e => {
-    if (!drag) return
-    theta -= (e.clientX - drag.clientX) * 0.009
-    phi = T.MathUtils.clamp(phi + (e.clientY - drag.clientY) * 0.009, 0.03, 1.46)
-    drag = e
+    if (!drag || e.pointerId !== drag.pointerId) return
+    const dx = e.clientX - drag.clientX
+    const dy = e.clientY - drag.clientY
+    drag.clientX = e.clientX
+    drag.clientY = e.clientY
+    if (drag.mode === 'pan') {
+      const [dtx, dty, dtz] = computeOrbitPanDelta(
+        dx,
+        dy,
+        host.clientHeight || 1,
+        lastFrustumHalfH,
+        theta,
+        phi
+      )
+      tx = T.MathUtils.clamp(tx + dtx, -12, 12)
+      ty = T.MathUtils.clamp(ty + dty, -3, 10)
+      tz = T.MathUtils.clamp(tz + dtz, -12, 12)
+    } else {
+      theta -= dx * 0.009
+      phi = T.MathUtils.clamp(phi + dy * 0.009, 0.03, 1.46)
+    }
     paint()
   }
   host.onwheel = e => {
     e.preventDefault()
-    zoom = T.MathUtils.clamp(zoom - e.deltaY * 0.001, 0.55, 2.2)
+    zoom = T.MathUtils.clamp(zoom * Math.exp(-e.deltaY * 0.0012), 0.45, 3.5)
     paint()
   }
   new ResizeObserver(() => {
@@ -602,11 +647,11 @@ export function createScene() {
   ).then(() => {
     if (!hintEl) return
     if (failedCount === 0 && loadedCount === PART_TARGETS.length) {
-      hintEl.textContent = 'PiPER X 官方实机 3D 模型 · 拖动旋转 · 滚轮缩放'
+      hintEl.textContent = 'PiPER X 官方实机 3D 模型 · 左键旋转 · 右键平移 · 滚轮缩放'
     } else if (loadedCount > 0) {
-      hintEl.textContent = `实机模型部分加载 (${loadedCount}/${PART_TARGETS.length}) · 拖动旋转 · 滚轮缩放`
+      hintEl.textContent = `实机模型部分加载 (${loadedCount}/${PART_TARGETS.length}) · 左键旋转 · 右键平移 · 滚轮缩放`
     } else {
-      hintEl.textContent = '实机模型未加载（使用示意模型） · 拖动旋转 · 滚轮缩放'
+      hintEl.textContent = '实机模型未加载（使用示意模型） · 左键旋转 · 右键平移 · 滚轮缩放'
     }
   })
 

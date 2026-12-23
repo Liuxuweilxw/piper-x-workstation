@@ -74,3 +74,23 @@ export function camToBase(qDeg, camXyzMm, cfg) {
     +((Tbc[2][0] * px + Tbc[2][1] * py + Tbc[2][2] * pz + Tbc[2][3]) * 1000).toFixed(1),
   ]
 }
+
+/**
+ * Compute 1:1 pixel-accurate world-space target pan delta [dtx, dty, dtz]
+ * for a Three.js Y-up OrthographicCamera orbiting at spherical angles (theta, phi).
+ */
+export function computeOrbitPanDelta(dxPx, dyPx, viewHeightPx, frustumHalfH, theta, phi) {
+  if (!viewHeightPx || viewHeightPx <= 0 || !frustumHalfH || frustumHalfH <= 0) {
+    return [0, 0, 0]
+  }
+  const unitsPerPx = (2 * frustumHalfH) / viewHeightPx
+  const sinT = Math.sin(theta), cosT = Math.cos(theta)
+  const sinP = Math.sin(phi), cosP = Math.cos(phi)
+  const rightX = cosT, rightZ = -sinT
+  const upX = -sinT * sinP, upY = cosP, upZ = -cosT * sinP
+  return [
+    (-dxPx * rightX + dyPx * upX) * unitsPerPx,
+    dyPx * upY * unitsPerPx,
+    (-dxPx * rightZ + dyPx * upZ) * unitsPerPx,
+  ]
+}
