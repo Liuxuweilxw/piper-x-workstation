@@ -348,7 +348,7 @@ class Tests(unittest.TestCase):
         for k in ['joint_12','joint_34','joint_56']:
             getattr(r._parser,k).timestamp=0
         r.get_arm_status().timestamp=0
-        with patch('arm.time.monotonic',side_effect=[0,2]):
+        with patch('hardware.arm_driver.time.monotonic',side_effect=[0,2]):
             with self.assertRaisesRegex(Refused,'关节反馈 0/6.*状态帧缺失'):
                 self.c.hw._query_version()
         self.assertFalse(self.tx)
@@ -361,7 +361,7 @@ class Tests(unittest.TestCase):
     def test_probe_failure_cannot_unlock_hardware(self):
         for answers in [[Refused('未收到反馈')],['S-V1.8-9','S-V1.8-8'],['unknown']]:
             robot=Mock()
-            with patch('arm.sys.platform','win32'), patch('can.detect_available_configs',return_value=[{}]), \
+            with patch('hardware.arm_driver.sys.platform','win32'), patch('can.detect_available_configs',return_value=[{}]), \
                  patch.object(AgxArmFactory,'create_arm',return_value=robot), \
                  patch.object(Hardware,'_query_version',side_effect=answers):
                 with self.assertRaises(Refused):
@@ -1053,9 +1053,10 @@ class Tests(unittest.TestCase):
         self.assertFalse(far['ok'])
 
         # 4) Station utility APIs save/read/plan without consuming arm ticket (isolated temp config path)
+        import services.hand_eye as he_svc
         with tempfile.TemporaryDirectory() as tmp:
             tmp_cfg = Path(tmp) / 'hand_eye.json'
-            with patch.object(he, 'CONFIG_PATH', tmp_cfg), Station() as server:
+            with patch.object(he_svc, 'CONFIG_PATH', tmp_cfg), Station() as server:
                 st = server.dispatch(dict(action='state'))
                 g0 = server.dispatch(dict(action='hand_eye_get'))
                 self.assertEqual(g0['mount'], 'eye_in_hand')
