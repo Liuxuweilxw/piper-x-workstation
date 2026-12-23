@@ -1,0 +1,18 @@
+# Enforce consistent line endings across platforms
+* text=auto eol=lf
+
+# Windows batch scripts require CRLF
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# Binary CAD meshes, images, and native artifacts
+*.bin binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.dll binary
+*.pyd binary
+*.exe binary
+*.zip binary

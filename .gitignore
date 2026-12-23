@@ -1,0 +1,36 @@
+# Python bytecode & caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Bundled portable runtime binaries (provisioned via build.py)
+/runtime/
+*.zip
+
+# Runtime logs, local calibration & recorded datasets
+/Log/
+/logs/
+*.log
+/datasets/
+/app/hand_eye.json
+
+# Build / temporary artifacts
+/build/
+/dist/
+*.egg-info/
+*.tmp
+*.bak
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo

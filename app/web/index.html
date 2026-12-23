@@ -1,0 +1,623 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PiPER X 工作站 · Windows 11</title>
+<link rel="stylesheet" href="style.css">
+
+<body>
+  <!-- Sticky Fluent Command Bar -->
+  <header class="titlebar">
+    <div class="tbLeft">
+      <div class="appLogo" aria-hidden="true">
+        <svg width="26" height="26" viewBox="0 0 36 36">
+          <rect width="36" height="36" rx="8" fill="#0067c0"/>
+          <path d="M8 27h14M13 26l-2-9 8-7 7 5m-3 5 4-1 2-4M12 17l5 9" stroke="#fff" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="11.5" cy="17" r="3" stroke="#fff" stroke-width="2" fill="#0067c0"/>
+        </svg>
+      </div>
+      <div class="tbTitle">
+        <strong>PiPER X 工作站</strong>
+        <small id="tbSub">双模视觉与机械臂控制</small>
+      </div>
+      <div class="tbPills">
+        <span class="pill" id="mode">正在启动</span>
+        <span class="pill neutral" id="pillModel">PiPER X</span>
+        <span class="pill neutral" id="pillCam">相机未开启</span>
+        <span class="pill rec" id="pillRec" hidden>● 录包中</span>
+        <span class="pill ready" id="ready">—</span>
+      </div>
+    </div>
+    <div class="tbActions">
+      <button id="themeBtn" class="iconBtn" title="切换浅色 / 深色主题" aria-label="切换主题"><i data-i="theme"></i></button>
+      <button id="help" class="subtleBtn" title="安全与使用指南"><i data-i="help"></i><span>指南</span></button>
+      <button id="home" hidden>全部归零</button>
+      <button id="disable" hidden>失能</button>
+      <button id="lock">锁定操作</button>
+      <button id="connect" class="accent"><i data-i="plug"></i><span>连接真机</span></button>
+      <button id="stop" class="danger"><i data-i="stop"></i><span>软件急停</span></button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <!-- Windows 11 NavigationView -->
+    <aside class="navRail" aria-label="主导航">
+      <button data-tab="home" class="navItem active"><i data-i="home"></i><span>控制台</span></button>
+      <button data-tab="vision" class="navItem"><i data-i="camera"></i><span>视觉与深度</span></button>
+      <button data-tab="choreo" class="navItem"><i data-i="play"></i><span>动作与示教</span></button>
+      <button data-tab="dataset" class="navItem"><i data-i="database"></i><span>数据采集</span></button>
+      <button data-tab="devices" class="navItem"><i data-i="cpu"></i><span>设备诊断</span></button>
+      <div class="navSpacer"></div>
+      <button data-tab="logs" class="navItem"><i data-i="log"></i><span>操作日志</span></button>
+    </aside>
+
+    <!-- Main Mica Content Area -->
+    <main class="content">
+      <!-- InfoBars (Win11 style) -->
+      <div id="warning" class="infoBar error" hidden role="alert"></div>
+      <div id="diagnosis" class="infoBar warn" hidden>
+        <span id="detail" role="status"></span>
+        <button id="dismiss" class="subtleBtn">收起</button>
+      </div>
+      <div id="driverAlert" class="infoBar warn" hidden role="status"></div>
+      <div id="statusBar" class="statusStrip">
+        <span id="status">正在连接本机服务…</span>
+        <div id="waitWrap" class="waitWrap" hidden>
+          <span id="waitText">正在等待上一次动作到位…</span>
+          <div class="indetBar"><em></em></div>
+        </div>
+      </div>
+
+      <!-- TAB 1: 控制台 -->
+      <section id="tab-home" class="tabPage">
+        <div class="homeGrid">
+          <div class="colStack">
+            <!-- 3D Preview Card -->
+            <article class="card previewCard">
+              <div class="cardHead">
+                <h2><i data-i="cube"></i>实时姿态预览</h2>
+                <div class="btnGroup">
+                  <span id="clearanceBadge" class="miniBadge ok" title="末端与连杆最小离地高度估算">离地 —</span>
+                  <button id="fovToggle" class="subtleBtn" title="显示/隐藏腕部相机 3D 视野视锥">视锥</button>
+                  <button id="pcToggle" class="subtleBtn" title="将当前相机彩色 3D 点云叠加至实机三维视图">点云</button>
+                  <button id="reset" class="subtleBtn">重置模拟</button>
+                  <button id="view" class="iconBtn" title="还原视角" aria-label="还原视角"><i data-i="rotate"></i></button>
+                </div>
+              </div>
+              <div class="sceneWrap">
+                <div id="scene" aria-label="可拖动旋转的 PiPER X 实机三维姿态预览"></div>
+                <div class="poseHud" id="poseHud">
+                  <div><small>X</small><b id="fpX">—</b></div>
+                  <div><small>Y</small><b id="fpY">—</b></div>
+                  <div><small>Z</small><b id="fpZ">—</b></div>
+                  <div><small>Rx</small><b id="fpRx">—</b></div>
+                  <div><small>Ry</small><b id="fpRy">—</b></div>
+                  <div><small>Rz</small><b id="fpRz">—</b></div>
+                </div>
+                <div id="rehearsalBar" class="rehearsalBar" hidden>
+                  <span id="rehearsalText">正在 3D 虚影预演…</span>
+                  <button id="stopRehearsal" class="subtleBtn">停止预演</button>
+                </div>
+                <div class="sceneHint"><span id="sceneHintText">PiPER X 实机模型 · 拖动旋转 · 滚轮缩放</span><span id="zoom">100%</span></div>
+              </div>
+              <div class="quickPoses">
+                <span class="muted">安全快捷姿态</span>
+                <button data-qpose="home">归零位</button>
+                <button data-qpose="observe">高位观测</button>
+                <button data-qpose="standby">舒适待命</button>
+              </div>
+            </article>
+
+            <!-- Compact Camera Mini Card -->
+            <article class="card miniCamCard">
+              <div class="cardHead">
+                <h2><i data-i="camera"></i>相机速览</h2>
+                <div class="btnGroup">
+                  <button id="miniOpenCam" class="accent">开启相机</button>
+                  <button id="expand" class="subtleBtn">打开视觉与深度 ↗</button>
+                </div>
+              </div>
+              <div class="miniCamBody">
+                <div class="miniCanvasWrap cols-3" id="miniCanvasWrap">
+                  <canvas id="miniRgb" hidden></canvas>
+                  <canvas id="miniDepth" hidden></canvas>
+                  <canvas id="miniIr" hidden></canvas>
+                  <div id="miniEmpty" class="emptyBox"><i data-i="off"></i><span>点击「开启相机」查看已选图像流</span></div>
+                </div>
+                <div class="miniCamFoot">
+                  <small id="miniCamInfo">支持奥比中光 DaBai DC1 与标准 USB 摄像头</small>
+                  <small id="miniDepthSample" class="mono">—</small>
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <div class="colStack">
+            <!-- Joint & Cartesian Controls Card -->
+            <article class="card jointsCard">
+              <div class="cardHead">
+                <div class="seg" id="ctrlMode" role="tablist" aria-label="控制模式">
+                  <button data-mode="joint" class="chosen" role="tab" aria-selected="true">关节控制</button>
+                  <button data-mode="cart" role="tab" aria-selected="false">末端笛卡尔</button>
+                </div>
+                <div class="btnGroup">
+                  <span class="muted">速度</span>
+                  <div class="seg" id="moveSpeed" title="目标移动速度">
+                    <button data-spd="5">5%</button>
+                    <button data-spd="10" class="chosen">10%</button>
+                    <button data-spd="15">15%</button>
+                    <button data-spd="20">20%</button>
+                  </div>
+                </div>
+              </div>
+              <div id="paneJointCtrl">
+                <div class="subOptions">
+                  <div class="btnGroup">
+                    <span class="muted">微调步长</span>
+                    <div class="seg" id="steps">
+                      <button>0.5°</button>
+                      <button class="chosen">1°</button>
+                      <button>2°</button>
+                    </div>
+                  </div>
+                  <small class="muted">拖动滑块或键入角度按 Enter / 点「前往」；动作到位前自动锁定下次调节</small>
+                </div>
+                <div id="axes" class="axesList"></div>
+              </div>
+              <div id="paneCartCtrl" hidden>
+                <div class="subOptions">
+                  <div class="btnGroup wrap">
+                    <span class="muted">参考系</span>
+                    <div class="seg" id="cartRef">
+                      <button data-ref="tcp" class="chosen">夹爪尖端 TCP</button>
+                      <button data-ref="flange">法兰中心</button>
+                    </div>
+                  </div>
+                  <div class="btnGroup wrap">
+                    <span class="muted">平移</span>
+                    <div class="seg" id="cartPosStep">
+                      <button data-pstep="5">5</button>
+                      <button data-pstep="10" class="chosen">10</button>
+                      <button data-pstep="20">20</button>
+                      <button data-pstep="50">50mm</button>
+                    </div>
+                    <span class="muted">旋转</span>
+                    <div class="seg" id="cartRotStep">
+                      <button data-rstep="2">2°</button>
+                      <button data-rstep="5" class="chosen">5°</button>
+                      <button data-rstep="10">10°</button>
+                    </div>
+                  </div>
+                </div>
+                <div id="cartAxes" class="cartList"></div>
+                <div class="cartFoot">
+                  <div class="btnGroup wrap">
+                    <button data-att="vertical" class="subtleBtn" title="保持当前位置，将夹爪朝向改为垂直下视">垂直下视</button>
+                    <button data-att="horizontal" class="subtleBtn" title="保持当前位置，将夹爪朝向改为水平前伸">水平前伸</button>
+                  </div>
+                  <div class="btnGroup wrap">
+                    <button id="cartClearGhost" class="subtleBtn" hidden>清除虚影</button>
+                    <button id="cartPreview">3D 虚影预览</button>
+                    <button id="cartGo" class="accent">前往目标</button>
+                  </div>
+                </div>
+                <div id="cartPreviewInfo" class="cartPreviewInfo muted">修改目标值或点击「垂直下视 / 水平前伸」可先在左侧 3D 实机图中预览虚影，确认安全后再执行。</div>
+              </div>
+            </article>
+
+            <!-- Gripper Card -->
+            <article class="card gripCard">
+              <div class="cardHead">
+                <h2><i data-i="grip"></i>双指夹爪</h2>
+                <span class="gripReadout"><b id="width">—</b> <small>mm</small></span>
+              </div>
+              <div class="gripBody">
+                <div class="sliderRow">
+                  <input id="gripSlider" class="winSlider" type="range" min="0" max="100" step="0.5" value="48" aria-label="夹爪宽度滑块">
+                  <input id="gripInput" class="numInput" type="number" min="0" max="100" step="0.5" value="48" aria-label="夹爪宽度输入">
+                  <button id="gripGo" class="accent">前往</button>
+                </div>
+                <div class="gripPresets">
+                  <button data-grip="-5">闭合 5 mm</button>
+                  <button data-grip="5">张开 5 mm</button>
+                  <button data-grip-set="0">全闭</button>
+                  <button data-grip-set="50">半开</button>
+                  <button data-grip-set="100">全开</button>
+                </div>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: 视觉与深度 -->
+      <section id="tab-vision" class="tabPage" hidden>
+        <article class="card visionToolbar">
+          <div class="vtRow">
+            <div class="btnGroup wrap">
+              <button id="openCam" class="accent"><i data-i="camera"></i><span>开启相机</span></button>
+              <select id="cameraSource" class="winSelect" aria-label="相机设备"><option value="orbbec">奥比中光深度相机</option></select>
+              <div class="streamGroup" role="group" aria-label="图像流选择">
+                <label class="streamChip" id="chipRgb"><input id="chkRgb" type="checkbox" checked><span>RGB</span></label>
+                <label class="streamChip" id="chipDepth"><input id="chkDepth" type="checkbox" checked><span>深度</span></label>
+                <label class="streamChip" id="chipIr"><input id="chkIr" type="checkbox" checked><span>红外</span></label>
+              </div>
+            </div>
+            <div class="btnGroup wrap">
+              <button id="shot" disabled><i data-i="snapshot"></i><span>保存截图</span></button>
+            </div>
+          </div>
+          <div class="vtRow secondary">
+            <div class="btnGroup wrap">
+              <div class="inlineField"><span>视图布局</span>
+                <div id="layoutPicker" class="layoutPicker" role="radiogroup" aria-label="视图布局模式"></div>
+              </div>
+              <label id="alignField" class="inlineField"><span>对齐</span>
+                <select id="alignMode" class="winSelect">
+                  <option value="sw">D2C 软件对齐（推荐）</option>
+                  <option value="hw">D2C 硬件对齐</option>
+                  <option value="off">原始未对齐</option>
+                </select>
+              </label>
+              <label id="rangeField" class="inlineField"><span>色阶</span>
+                <select id="depthRange" class="winSelect">
+                  <option value="1500">近距 0.2–1.5 m</option>
+                  <option value="3000" selected>标准 0.2–3.0 m</option>
+                  <option value="5000">远距 0.2–5.0 m</option>
+                </select>
+              </label>
+              <label id="irGainField" class="checkField"><input id="irAutoGain" type="checkbox" checked><span>红外增强</span></label>
+            </div>
+            <small id="camInfo" class="muted">图像仅在本机处理</small>
+          </div>
+        </article>
+
+        <div class="visionGrid">
+          <div class="card viewportCard">
+            <div class="camFrame layout-tri-hero" id="camFrame">
+              <video muted playsinline autoplay hidden></video>
+              <div class="streamPane" id="paneRgb" hidden>
+                <span class="paneTag" id="rgbTag">RGB 彩色</span>
+                <div id="rgbWait" class="paneWait" hidden>正在等待 RGB 彩色帧…</div>
+                <canvas id="pixels"></canvas>
+              </div>
+              <div class="streamPane" id="paneDepth" hidden>
+                <span class="paneTag">Depth 深度</span>
+                <canvas id="depthCanvas"></canvas>
+                <div id="depthBar" class="depthBar" hidden><span id="dBarMin">0.2m</span><i></i><span id="dBarMax">3.0m</span></div>
+              </div>
+              <div class="streamPane" id="paneIr" hidden>
+                <span class="paneTag">IR 红外</span>
+                <canvas id="irCanvas"></canvas>
+              </div>
+              <div id="empty" class="emptyBox large">
+                <i data-i="off"></i>
+                <strong>尚未开启图像流</strong>
+                <span>点击上方「开启相机」查看已勾选的 RGB / 深度 / 红外画面</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="colStack">
+            <!-- 3D Depth Telemetry Card -->
+            <article class="card padCard" id="depthCard">
+              <div class="rowBetween">
+                <h2><i data-i="target"></i>3D 测距仪表盘</h2>
+                <span id="depthMeta" class="miniBadge">未开启</span>
+              </div>
+              <div class="metricGrid">
+                <div class="metric"><small>像素 (u, v)</small><b id="dPixel">—</b></div>
+                <div class="metric accent"><small>深度 Z</small><b id="dZ">—</b></div>
+                <div class="metric"><small>相机 X</small><b id="dX">—</b></div>
+                <div class="metric"><small>相机 Y</small><b id="dY">—</b></div>
+              </div>
+              <div id="depthIntr" class="monoBox">内参：等待开启深度相机…</div>
+              <div id="baseCoordBox" class="monoBox accentBox">基座系 (Eye-in-Hand)：等待目标点…</div>
+              <small class="muted">悬停实时预览，点击画面任意位置锁定测距十字线。相机光学系 (+X 右 / +Y 下 / +Z 前，mm)。</small>
+            </article>
+
+            <!-- Vision-Arm Linkage & Eye-in-Hand Card -->
+            <article class="card padCard" id="visionLinkCard">
+              <div class="rowBetween">
+                <h2><i data-i="arm"></i>视觉定位联动</h2>
+                <div class="btnGroup">
+                  <button id="vlClearTgt" class="subtleBtn" title="清除已锁定的静止目标点" hidden>清除目标</button>
+                  <button id="vlView3d" class="subtleBtn">3D 中查看 ↗</button>
+                </div>
+              </div>
+              <div id="vlTargetSummary" class="monoBox">锁定目标：请在画面点击测距或取样色块</div>
+              <div class="vlGrid">
+                <label class="inlineField"><span>姿态</span>
+                  <select id="vlAttitude" class="winSelect">
+                    <option value="auto" selected>自动优选姿态（推荐）</option>
+                    <option value="vertical">垂直下视抓取</option>
+                    <option value="keep">保持当前姿态</option>
+                    <option value="horizontal">水平前伸抓取</option>
+                  </select>
+                </label>
+                <label class="inlineField"><span>预对准 mm</span>
+                  <input id="vlApproach" class="bmMiniInput" type="number" min="20" max="150" step="5" value="60">
+                </label>
+                <label class="inlineField"><span>抓取宽 mm</span>
+                  <input id="vlGraspW" class="bmMiniInput" type="number" min="0" max="100" step="1" value="10">
+                </label>
+              </div>
+              <div class="btnGroup wrap">
+                <button id="vlPrevApp">预览接近</button>
+                <button id="vlExecApp">低速接近</button>
+                <button id="vlPrevPick">预览抓取</button>
+                <button id="vlExecPick" class="accent">执行安全抓取</button>
+                <button id="vlToBm" class="subtleBtn">+ 存入书签</button>
+              </div>
+              <small id="vlStatus" class="muted">规划与预览不会驱动真机；执行前将自动校验逆解与桌面防刮擦。</small>
+
+              <details id="handEyeDetails" class="heDetails">
+                <summary>手眼外参配置与单点校准 (Flange → Camera)</summary>
+                <div class="heBody">
+                  <div class="heGrid">
+                    <label><span>X mm</span><input id="heX" class="bmMiniInput" type="number" step="0.5"></label>
+                    <label><span>Y mm</span><input id="heY" class="bmMiniInput" type="number" step="0.5"></label>
+                    <label><span>Z mm</span><input id="heZ" class="bmMiniInput" type="number" step="0.5"></label>
+                    <label><span>Rx °</span><input id="heRx" class="bmMiniInput" type="number" step="0.5"></label>
+                    <label><span>Ry °</span><input id="heRy" class="bmMiniInput" type="number" step="0.5"></label>
+                    <label><span>Rz °</span><input id="heRz" class="bmMiniInput" type="number" step="0.5"></label>
+                  </div>
+                  <div class="btnGroup wrap">
+                    <button id="heSave" class="accent">保存外参</button>
+                    <button id="heReset" class="subtleBtn">恢复默认</button>
+                  </div>
+                  <div class="heCalRow">
+                    <button id="heCapObs" class="subtleBtn">① 记录视觉目标点</button>
+                    <button id="heCalTouch" class="subtleBtn" disabled>② 用当前夹爪尖端校准</button>
+                  </div>
+                  <small id="heStatus" class="muted">操作：先点击画面锁定静止物点并点①，再手动将夹爪尖端轻触同一物点后点②，自动补偿平移外参。</small>
+                </div>
+              </details>
+            </article>
+
+            <!-- Color Target Sampling Card -->
+            <article class="card padCard" id="locate">
+              <div class="rowBetween">
+                <h2><i data-i="focus"></i>色块取样定位</h2>
+                <button id="clear" class="subtleBtn">清除</button>
+              </div>
+              <p class="muted">点击 RGB 画面中的单色物体取样，自动追踪最大相似色连通区域，并叠加 D2C 对齐后的目标中心 3D 坐标。</p>
+              <div class="rowBetween"><span id="sample" class="sampleChip">未取样</span></div>
+              <label class="rangeRow"><span>颜色容差</span><input id="tolerance" class="winSlider" type="range" min="10" max="150" value="65"><output id="tolOut" class="mono">65</output></label>
+              <div id="result" class="resultBox">等待目标</div>
+              <button id="save" class="accent" disabled>导出 3D 定位数据 JSON</button>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: 动作与示教 -->
+      <section id="tab-choreo" class="tabPage" hidden>
+        <div class="card padCard">
+          <div class="rowBetween wrap">
+            <div>
+              <h2><i data-i="play"></i>内置安全动作示例</h2>
+              <small class="muted">全部轨迹经 PiPER X 正运动学防刮擦校验（离地高度 &gt; 240 mm），支持模拟预览与真机低速执行</small>
+            </div>
+            <div class="btnGroup">
+              <span class="muted">演示速度</span>
+              <div class="seg" id="demoSpeed">
+                <button data-spd="10">10%</button>
+                <button data-spd="15" class="chosen">15%</button>
+                <button data-spd="20">20%</button>
+              </div>
+              <button id="stopSeq" class="danger" hidden>停止播放</button>
+            </div>
+          </div>
+          <div id="demoCards" class="demoGrid"></div>
+        </div>
+
+        <div class="card padCard">
+          <div class="rowBetween wrap">
+            <div>
+              <h2><i data-i="bookmark"></i>姿态书签与示教编排</h2>
+              <small class="muted">摆出任意安全姿态后保存书签，可排序、单点前往、顺序回放或导出/导入 JSON</small>
+            </div>
+            <div class="btnGroup wrap">
+              <label class="inlineField"><span>循环</span>
+                <select id="bmLoops" class="winSelect" aria-label="序列循环次数">
+                  <option value="1" selected>1 次</option>
+                  <option value="2">2 次</option>
+                  <option value="3">3 次</option>
+                  <option value="5">5 次</option>
+                </select>
+              </label>
+              <button id="bmExport" class="subtleBtn">导出书签</button>
+              <label class="fileBtn">导入书签<input id="bmImport" type="file" accept=".json" hidden></label>
+              <button id="bmClear" class="subtleBtn" disabled>清空</button>
+              <button id="bmPreview" disabled title="不移动真机，在左侧 3D 实机模型中以青色虚影预演全部书签">3D 预演</button>
+              <button id="bmPlay" class="accent" disabled>顺序播放全部</button>
+            </div>
+          </div>
+          <div class="bmBar">
+            <input id="bmName" class="textInput" type="text" maxlength="20" placeholder="输入书签名称（如：观测位、递物位，可留空）">
+            <button id="bmSave" class="accent">记录当前姿态</button>
+          </div>
+          <div class="bmQuickRow">
+            <span class="muted">示教快捷插入：</span>
+            <button id="bmLift40" class="subtleBtn">+ 垂直抬升 40mm</button>
+            <button id="bmCloseGrip" class="subtleBtn">+ 闭合夹爪 (停 0.5s)</button>
+            <button id="bmOpenGrip" class="subtleBtn">+ 张开夹爪 (70mm)</button>
+          </div>
+          <div id="bmList" class="bmList"></div>
+          <small id="bmInfo" class="muted">播放前自动校验每段路径桌面离地高度，防刮擦桌面</small>
+        </div>
+      </section>
+
+      <!-- TAB 4: 数据采集 -->
+      <section id="tab-dataset" class="tabPage" hidden>
+        <div class="dsGrid">
+          <article class="card padCard">
+            <div class="rowBetween">
+              <h2><i data-i="database"></i>同步采帧与轨迹录包</h2>
+              <span id="recBadge" class="miniBadge">待机</span>
+            </div>
+            <p class="muted">同步保存 RGB 原图、无损 16-bit 深度 PNG（单位 mm）、红外 PNG、6 轴关节角、法兰/TCP 位姿、夹爪宽度、内参与手眼外参至 <code>datasets/</code>。</p>
+            <input id="recTask" class="textInput" type="text" maxlength="24" placeholder="任务标签（如：pick_cube、hand_eye，可留空）">
+            <div class="vlGrid">
+              <span class="muted">录包频率</span>
+              <div class="seg" id="recHz">
+                <button data-hz="2">2 Hz</button>
+                <button data-hz="5" class="chosen">5 Hz</button>
+                <button data-hz="10">10 Hz</button>
+              </div>
+              <label class="checkField"><input id="recSaveImgs" type="checkbox" checked><span>保存图像帧</span></label>
+              <label class="checkField"><input id="recSavePly" type="checkbox"><span>单帧附带 PLY</span></label>
+            </div>
+            <div class="btnGroup wrap">
+              <button id="recSnapBtn">同步拍一帧</button>
+              <button id="recToggleBtn" class="accent">开始连续录包</button>
+            </div>
+            <div id="recLiveBox" class="monoBox">就绪。点击「同步拍一帧」保存当前时刻全部模态，或「开始连续录包」录制示教轨迹。</div>
+          </article>
+
+          <article class="card padCard">
+            <div class="rowBetween">
+              <h2><i data-i="cube"></i>彩色 3D 点云与导出</h2>
+              <span id="pcBadge" class="miniBadge">未投射</span>
+            </div>
+            <p class="muted">将当前 RGB-D 深度帧按内参反投影为彩色点云，支持叠加到首页 3D 实机视图（基座系）或导出通用 ASCII <code>.ply</code>。</p>
+            <div class="vlGrid">
+              <label class="inlineField"><span>坐标系</span>
+                <select id="pcFrame" class="winSelect">
+                  <option value="base" selected>机械臂基座系</option>
+                  <option value="camera">相机光学系</option>
+                </select>
+              </label>
+              <label class="inlineField"><span>降采样</span>
+                <select id="pcStride" class="winSelect">
+                  <option value="2">精细 (÷2)</option>
+                  <option value="3" selected>均衡 (÷3)</option>
+                  <option value="4">流畅 (÷4)</option>
+                </select>
+              </label>
+              <label class="inlineField"><span>量程</span>
+                <select id="pcMaxMm" class="winSelect">
+                  <option value="1500">1.5 m</option>
+                  <option value="2500" selected>2.5 m</option>
+                  <option value="4000">4.0 m</option>
+                </select>
+              </label>
+            </div>
+            <div class="btnGroup wrap">
+              <button id="pcProjectBtn" class="accent">投射到 3D 视图</button>
+              <button id="pcClearBtn" class="subtleBtn">清除点云</button>
+              <button id="pcExportPlyBtn">导出彩色 .PLY</button>
+            </div>
+            <div id="pcInfo" class="monoBox">需先在「视觉与深度」页开启深度相机并收到深度帧。</div>
+          </article>
+        </div>
+
+        <article class="card padCard">
+          <div class="rowBetween wrap">
+            <div>
+              <h2><i data-i="log"></i>本地数据集会话</h2>
+              <small id="recRootPath" class="muted">存储目录：datasets/</small>
+            </div>
+            <button id="recRefreshBtn" class="subtleBtn"><i data-i="rotate"></i><span>刷新列表</span></button>
+          </div>
+          <div id="recList" class="bmList"></div>
+        </article>
+      </section>
+
+      <!-- TAB 5: 设备诊断 -->
+      <section id="tab-devices" class="tabPage" hidden>
+        <div class="rowBetween">
+          <div>
+            <h2 class="pageTitle">硬件检测与设备诊断</h2>
+            <small class="muted">自动探测 USB 转 CAN 机械臂型号/固件/驱动健康，以及奥比中光深度相机传感器与内参</small>
+          </div>
+          <button id="rescanBtn" class="accent"><i data-i="rotate"></i><span>重新检测全部硬件</span></button>
+        </div>
+
+        <div class="diagGrid">
+          <!-- Arm Diagnostics -->
+          <article class="card padCard">
+            <div class="rowBetween">
+              <h2><i data-i="arm"></i>机械臂检测与型号配置</h2>
+              <span id="armDiagBadge" class="miniBadge">未检测</span>
+            </div>
+            <div class="kvList" id="armDiagKv"></div>
+            <div class="modelRow">
+              <label for="modelSelect">目标型号配置</label>
+              <select id="modelSelect" class="winSelect">
+                <option value="piper_x">PiPER X (6 轴)</option>
+                <option value="piper">PiPER (6 轴)</option>
+                <option value="piper_h">PiPER H (6 轴)</option>
+                <option value="piper_l">PiPER L (6 轴)</option>
+                <option value="nero">NERO (7 轴 · 模拟)</option>
+              </select>
+              <button id="applyModel" class="subtleBtn">应用型号</button>
+            </div>
+            <small class="muted">注意：松灵固件仅标识系列（如 Piper_），断开连接时可按实物切换型号以加载对应关节行程与名称。</small>
+            <div class="tableWrap">
+              <table class="diagTable">
+                <thead><tr><th>关节</th><th>使能</th><th>电压</th><th>驱动温</th><th>电机温</th><th>电流</th><th>状态</th></tr></thead>
+                <tbody id="driverTbody"><tr><td colspan="7" class="muted">连接真机后显示实时驱动遥测</td></tr></tbody>
+              </table>
+            </div>
+          </article>
+
+          <!-- Camera Diagnostics -->
+          <article class="card padCard">
+            <div class="rowBetween">
+              <h2><i data-i="camera"></i>相机检测与传感器能力</h2>
+              <span id="camDiagBadge" class="miniBadge">未检测</span>
+            </div>
+            <div id="camDiagBody" class="kvList"></div>
+            <div class="subHeading">Orbbec 支持流与标定内参</div>
+            <div id="camIntrBox" class="monoBox">尚未检测到 Orbbec 相机流参数</div>
+            <div class="subHeading">浏览器 UVC 视频设备</div>
+            <div id="uvcListBox" class="monoBox">点击「重新检测全部硬件」刷新列表</div>
+          </article>
+        </div>
+      </section>
+
+      <!-- TAB 5: 操作日志 -->
+      <section id="tab-logs" class="tabPage" hidden>
+        <article class="card padCard">
+          <div class="rowBetween wrap">
+            <h2><i data-i="log"></i>本次操作与安全记录</h2>
+            <div class="btnGroup">
+              <input id="logFilter" class="textInput slim" type="search" placeholder="筛选关键字…">
+              <button id="export">导出 JSON</button>
+            </div>
+          </div>
+          <div id="history" class="historyList"></div>
+        </article>
+      </section>
+
+      <footer class="appFooter">
+        <span>PiPER X 工作站 · Windows 11 Fluent Edition · v2.0</span>
+        <span>软件急停依赖本机通信，操作真机时请确保硬件急停或电源开关随时可及。</span>
+      </footer>
+    </main>
+  </div>
+
+  <!-- Win11 ContentDialog -->
+  <dialog id="dialog" class="winDialog">
+    <h2 id="topic"></h2>
+    <div id="message" class="dlgBody"></div>
+    <label id="dlgCheckWrap" class="dlgCheck" hidden>
+      <input id="dlgCheck" type="checkbox" checked>
+      <span id="dlgCheckText"></span>
+    </label>
+    <div class="dlgFoot">
+      <button id="dialogStop" class="danger">软件急停</button>
+      <div class="btnGroup">
+        <button id="cancel">取消</button>
+        <button id="alt" hidden></button>
+        <button id="confirm" class="accent">确定</button>
+      </div>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" hidden role="status"></div>
+  <script type="module" src="ui.js"></script>
+</body>
+</html>
