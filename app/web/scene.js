@@ -1,15 +1,7 @@
 import * as T from './three.js'
+import { PIPER_X_MDH } from './js/kinematics.js'
 
-// Official PiPER X Modified DH parameters (d, a, alpha, theta_offset) in meters / radians.
-// Matches app/demos.py PIPER_X_MDH identically.
-export const PIPER_X_MDH = [
-  [0.123, 0.0, 0.0, Math.PI],
-  [0.0, 0.0, Math.PI / 2, 0.13578661580515886],
-  [0.0, 0.28502999999999995, 0.0, 2.8380798966679794],
-  [0.0, 0.27364, 0.0, 0.08063421144213803],
-  [0.0, 0.07465999999999999, -Math.PI / 2, Math.PI / 2],
-  [0.03526, 0.0, Math.PI / 2, 0.0],
-]
+export { PIPER_X_MDH }
 
 const RAD = Math.PI / 180
 
