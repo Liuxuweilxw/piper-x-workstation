@@ -404,12 +404,13 @@ export function createScene() {
     paint()
   }
 
-  // Live colored 3D point cloud projected in robot base frame (meters)
+  // Live colored 3D point cloud attached directly to wrist camRig (camera optical frame, meters).
+  // Moves instantaneously with the arm on the GPU at zero CPU cost and stays aligned with dabai_fov.
   const pcMat = new T.PointsMaterial({ size: 2.8, vertexColors: true, sizeAttenuation: false })
   const pcObj = new T.Points(new T.BufferGeometry(), pcMat)
   pcObj.name = 'rgbd_pointcloud'
   pcObj.visible = false
-  robotRoot.add(pcObj)
+  camRig.add(pcObj)
 
   function setPointCloud(positionsFloat32, colorsFloat32) {
     pcObj.geometry.dispose()

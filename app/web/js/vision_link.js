@@ -127,12 +127,18 @@ export function createVisionLinkModule({
     }
   }
 
+  const syncFovBtn = () => {
+    const btn = $('fovToggle')
+    if (!btn) return
+    btn.classList.toggle('active', showFov)
+    btn.setAttribute('aria-pressed', showFov ? 'true' : 'false')
+  }
   $('fovToggle').onclick = () => {
     showFov = !showFov
-    $('fovToggle').classList.toggle('accent', showFov)
+    syncFovBtn()
     getScene()?.setShowFov?.(showFov)
   }
-  $('fovToggle').classList.toggle('accent', showFov)
+  syncFovBtn()
 
   $('vlView3d').onclick = () => {
     tab('home')

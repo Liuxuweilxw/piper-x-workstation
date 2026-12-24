@@ -252,6 +252,40 @@ button.iconBtn:hover:enabled { background: var(--bg-hover); color: var(--ink); }
 }
 .pill.neutral, .miniBadge { background: var(--bg-hover); color: var(--ink-2); }
 .pill.tabular { font-variant-numeric: tabular-nums; }
+.toggleChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-subtle);
+  color: var(--ink-2);
+  font-weight: 500;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.toggleChip::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: transparent;
+  border: 1.5px solid var(--muted);
+  box-sizing: border-box;
+  flex-shrink: 0;
+  transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.toggleChip:hover { background: var(--bg-hover); color: var(--ink); }
+.toggleChip[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.toggleChip[aria-pressed="true"]::before {
+  background: #10b981;
+  border-color: #10b981;
+  box-shadow: 0 0 0 2.5px rgba(16, 185, 129, 0.22);
+}
 .pill.real { background: var(--warn-bg); color: var(--warn-ink); }
 .pill.rec { background: var(--danger-bg); color: var(--danger-ink); font-weight: 700; }
 .pill.ready.on, .miniBadge.ok { background: var(--ok-bg); color: var(--ok-ink); }

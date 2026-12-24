@@ -1132,19 +1132,22 @@ export function initVision({notify,save,log,tab,session,depthApi,onCamState,onTa
     const linList=[]
     const srgbList=[]
     const invSpan=255/(Math.max(500,maxMm)-DEPTH_MIN_MM)
-    const toLin=v=>{
-      const c=v/255
-      return c<=0.04045?c/12.92:Math.pow((c+0.055)/1.055,2.4)
-    }
+    const invFx=1/efx,invFy=1/efy
+    const srgbLin=buildPointCloud._lut||(buildPointCloud._lut=(()=>{
+      const a=new Float32Array(256)
+      for(let i=0;i<256;i++){const c=i/255;a[i]=c<=0.04045?c/12.92:Math.pow((c+0.055)/1.055,2.4)}
+      return a
+    })())
     for(let v=0;v<h;v+=st){
       const row=v*w
+      const yFac=(v-ecy)*invFy
       for(let u=0;u<w;u+=st){
         const rv=depthBuf[row+u]
         if(!rv)continue
         const zMm=rv*scale
         if(zMm<50||zMm>maxMm)continue
-        const xMm=(u-ecx)*zMm/efx
-        const yMm=(v-ecy)*zMm/efy
+        const xMm=(u-ecx)*invFx*zMm
+        const yMm=yFac*zMm
         const ptMm=camToBaseFn?camToBaseFn([xMm,yMm,zMm]):[xMm,yMm,zMm]
         if(!ptMm)continue
         posList.push(ptMm[0]/1000,ptMm[1]/1000,ptMm[2]/1000)
@@ -1160,7 +1163,7 @@ export function initVision({notify,save,log,tab,session,depthApi,onCamState,onTa
           const l=idx*3
           r=DEPTH_LUT[l];g=DEPTH_LUT[l+1];b=DEPTH_LUT[l+2]
         }
-        linList.push(toLin(r),toLin(g),toLin(b))
+        linList.push(srgbLin[r],srgbLin[g],srgbLin[b])
         srgbList.push(r,g,b)
       }
     }
@@ -1209,6 +1212,7 @@ export function initVision({notify,save,log,tab,session,depthApi,onCamState,onTa
   return {
     isDepthRunning:()=>depthActive,
     getDepthInfo:()=>depthInfo,
+    getDepthFrameId:()=>depthMeta?.fid??-1,
     getLockedTarget:()=>lastLockedTarget,
     buildPointCloud,
     exportColoredPly,

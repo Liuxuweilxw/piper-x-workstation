@@ -16,39 +16,82 @@ export function createDatasetModule({
   let recActive = false
   let recTimer = null
   let pcVisible = false
+  let pcTimer = null
+  let lastPcFid = -1
 
-  function projectPointCloudTo3d(switchHome = false) {
-    const stride = parseInt($('pcStride').value, 10) || 3
-    const maxMm = parseInt($('pcMaxMm').value, 10) || 2500
-    const selectedFrame = $('pcFrame').value
-    // The 3D viewport point cloud attaches under robotRoot (base frame), so always transform to base frame.
-    const pc = vision.buildPointCloud({ stride, maxMm, camToBaseFn: getCamToBaseFn() })
-    if (!pc.count) {
-      $('pcInfo').textContent = '⚠️ ' + (pc.error || '未获取到有效点云')
-      notify(pc.error || '请先开启深度相机')
+  function stopPcLoop() {
+    if (pcTimer) {
+      clearInterval(pcTimer)
+      pcTimer = null
+    }
+  }
+
+  function updateLivePointCloud(force = false) {
+    if (!pcVisible) return false
+    if (!vision.isDepthRunning()) {
+      clearPointCloud3d()
+      $('pcInfo').textContent = '深度相机已关闭，已停止实时点云叠加。'
       return false
     }
+    const homeVisible = !$('tab-home')?.hidden
+    if (!force && (document.hidden || !homeVisible)) return false
+    const fid = vision.getDepthFrameId?.() ?? -1
+    if (!force && fid === lastPcFid) return false
+    const stride = parseInt($('pcStride').value, 10) || 3
+    const maxMm = parseInt($('pcMaxMm').value, 10) || 2500
+    // Attached directly under wrist camRig in camera optical frame (meters):
+    // zero per-pixel FK math, rotates/moves smoothly with the arm in real time.
+    const pc = vision.buildPointCloud({ stride, maxMm, camToBaseFn: null })
+    if (!pc.count) {
+      if (force) {
+        $('pcInfo').textContent = '⚠️ ' + (pc.error || '未获取到有效点云')
+        notify(pc.error || '请先开启深度相机')
+      }
+      return false
+    }
+    lastPcFid = fid
     getScene()?.setPointCloud?.(pc.positions, pc.colors)
-    pcVisible = true
-    $('pcToggle').classList.toggle('accent', true)
-    $('pcBadge').textContent = `已投射 ${pc.count} 点`
+    $('pcBadge').textContent = `实时 ${pc.count} 点`
     $('pcBadge').className = 'miniBadge ok'
-    const frameNote =
-      selectedFrame === 'camera'
-        ? '已自动转至机械臂基座系叠加（导出 PLY 仍保留相机光学系）'
-        : '机械臂基座系'
-    $('pcInfo').textContent = `✅ 已投射 ${pc.count} 个彩色点（${frameNote}，降采样 ÷${stride}，量程 ≤${(maxMm / 1000).toFixed(1)}m）`
+    $('pcInfo').textContent = `✅ 实时点云运行中 · ${pc.count} 点（随腕部相机实时同步，降采样 ÷${stride}，量程 ≤${(maxMm / 1000).toFixed(1)}m）`
+    return true
+  }
+
+  const syncPcBtn = on => {
+    const btn = $('pcToggle')
+    if (!btn) return
+    btn.classList.toggle('active', on)
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false')
+  }
+
+  function projectPointCloudTo3d(switchHome = false) {
+    pcVisible = true
+    lastPcFid = -1
+    const ok = updateLivePointCloud(true)
+    if (!ok) {
+      pcVisible = false
+      syncPcBtn(false)
+      return false
+    }
+    syncPcBtn(true)
+    stopPcLoop()
+    pcTimer = setInterval(() => updateLivePointCloud(false), 180)
     if (switchHome) tab('home')
     return true
   }
 
   function clearPointCloud3d() {
+    stopPcLoop()
+    lastPcFid = -1
     getScene()?.setPointCloud?.(null, null)
     pcVisible = false
-    $('pcToggle').classList.toggle('accent', false)
+    syncPcBtn(false)
     $('pcBadge').textContent = '未投射'
     $('pcBadge').className = 'miniBadge'
   }
+
+  $('pcStride').onchange = () => { if (pcVisible) { lastPcFid = -1; updateLivePointCloud(true) } }
+  $('pcMaxMm').onchange = () => { if (pcVisible) { lastPcFid = -1; updateLivePointCloud(true) } }
 
   $('pcToggle').onclick = () => {
     if (pcVisible) clearPointCloud3d()
